@@ -12,8 +12,8 @@
   //   8 points: in half, the left side over, into a triangle, the triangle in half (16 slices of 22.5 degrees).
   //   Mirror:   one fold in half and no trim. He cuts half a shape from the folded edge; a piece he cuts out
   //             that way is kept and the rest of the sheet falls, so half a heart opens into a whole heart.
-  // Each fold is hands-on: drag the paper's corner across (it follows his finger) or tap the paper and it folds
-  // by itself. The coach line names each fold. Then:
+  // The first fold is hands-on: drag the paper's corner across (it follows his finger) or tap the paper and it
+  // folds by itself. The rest of the folds then play by themselves, one after another (the dad, 2026-11-29). Then:
   //   Trim: the scissors trim the top of the wedge by themselves (the real cut that makes the points).
   //   Cut: touching the paper brings the big craft scissors to his finger; dragging cuts a narrow strip of
   //      paper away along the path, and pieces cut off from the middle fall away. A tap snips one notch
@@ -760,8 +760,15 @@
     lastWant = "";
     saveSoon();
     if (S.f >= NF) { startTrim(); return; }
+    // He makes the first fold; the rest of the folds play by themselves, one after another.
     camTween(camFold(S.f), 0.65);
-    later(0.65, () => { busy = false; ghost.poke(); }, "sheet");
+    later(0.65, autoFold, "sheet");
+  }
+  // The next fold plays by itself (the folds after his first one).
+  function autoFold() {
+    if (S.ph !== "fold" || S.f >= NF || V.fold) return;
+    V.fold = { k: S.f, p: 0, c: paperCam() };
+    foldFinish();
   }
   // The scissors trim the top off the wedge, along the line that makes the six points.
   function startTrim() {
@@ -806,7 +813,7 @@
   }
   function rebuildWD() {
     const mk = S.mk;
-    if (!WD || WD.width !== mk.c.width) { WD = mkCanvas(mk.c.width); WDtmp = mkCanvas(mk.c.width); }
+    if (!WD || WD.width !== mk.c.width || WD.height !== mk.c.height) { WD = mkCanvas(mk.c.width, mk.c.height); WDtmp = mkCanvas(mk.c.width, mk.c.height); }
     rimify(mk.c, paperHex(), Math.max(1.5, 2 * mk.res / camCut().s), WD, WDtmp);
     wdDirty = false;
   }
@@ -1892,6 +1899,7 @@
   tiles.set(COLORS[S.next != null ? S.next : S.c].id);
   folds.set(GEO[S.nextT != null ? S.nextT : S.t].id);
   panelSync();
+  if (S.ph === "fold" && S.f > 0) { busy = true; later(0.4, autoFold, "sheet"); }
   if (window.ResizeObserver) new ResizeObserver(resize).observe(stage);
   window.addEventListener("resize", resize);
   document.addEventListener("visibilitychange", () => { if (document.hidden) save(); });
