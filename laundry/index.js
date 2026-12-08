@@ -188,7 +188,7 @@
   // Where the controls sit on each machine's panel (front: a band along the top; top-loaders: the backsplash).
   function panelOf(kind) {
     const K = KINDS[kind];
-    if (K.top) return { band: 22, dial: { x: 13, y: 11, r: 8 }, lcd: { x: 26, y: 3, w: 32, h: 16 }, temp: { x: 62, y: 3.5, w: 17, h: 15 }, start: { x: 82, y: 3.5, w: 16, h: 15 } };
+    if (K.top) return { band: 22, dial: { x: 15, y: 11, r: 7.5 }, lcd: { x: 26, y: 3, w: 30, h: 16 }, temp: { x: 59.5, y: 3.5, w: 16.5, h: 15 }, start: { x: 79, y: 3.5, w: 16.5, h: 15 } };
     if (K.washer) return { band: 28, drawer: { x: 4, y: 6, w: 24, h: 14 }, dial: { x: 39, y: 14, r: 8 }, lcd: { x: 50, y: 5, w: 27, h: 18 }, temp: { x: 80.5, y: 4, w: 16.5, h: 9.5 }, start: { x: 80.5, y: 15, w: 16.5, h: 9.5 } };
     return { band: 28, dial: { x: 15, y: 14, r: 8.5 }, lcd: { x: 30, y: 5, w: 33, h: 18 }, temp: { x: 67, y: 4, w: 30, h: 9.5 }, start: { x: 67, y: 15, w: 30, h: 9.5 } };
   }
@@ -199,13 +199,14 @@
       if (K.washer && K.top) return { x: 50, y: 76, r: 32, top: 38, bot: 116 };
       return { x: 50, y: 76, r: K.washer ? 36 : 38 };
     }
-    if (K.top) return { x: 50, y: K.washer ? 64 : 61, r: 29 };
+    if (K.top) return { x: 50, y: 47, r: 30 };
     return { x: 50, y: 78, r: 27 };
   }
   function layoutScene() {
     tall = W / H < 1.05;
     const K = KINDS[cur];
-    const top = K.washer && !K.top ? -13 : -5;  // room above the soap drawer for the bottle to pour
+    // room above: for the bottle to pour over the soap drawer, or for a top-loader's open lid
+    const top = K.top ? -16 : K.washer ? -13 : -5;
     if (tall) L = { basket: { x: 0, y: 136, w: 42, h: 26 }, side: { x: 80, y: 162 }, box: { l: -3, r: 103, t: top, b: 166 } };
     else L = { basket: { x: -52, y: 102, w: 44, h: 28 }, side: { x: 118, y: 130 }, box: { l: -55, r: 133, t: top, b: 134 } };
   }
@@ -232,7 +233,7 @@
   // Where the bottle pours: over the open soap drawer, or over the open lid.
   function pourSpot(kind) {
     const K = KINDS[kind];
-    if (K.top) { const d = drumOf(kind, "window"); return { x: d.x + 14, y: d.y - 14 }; }
+    if (K.top) { const d = drumOf(kind, "window"); return { x: d.x + 16, y: d.y - 8 }; }
     const p = panelOf(kind).drawer; return { x: p.x + p.w / 2 + 6, y: p.y - 9 };
   }
 
@@ -788,8 +789,8 @@
       else { const dx = 14 + 36 * Math.cos(m.door * 2.0); l.push({ id: "door", x: dx, y: 78, r: 13 }); }
     } else {
       if (view === "window") {
-        if (m.door < 0.5) l.push(box("door", K.washer ? { x: 8, y: 28, w: 84, h: 72 } : { x: 8, y: 26, w: 84, h: 68 }));
-        else l.push(box("door", { x: 8, y: 22, w: 84, h: 8 }));
+        if (m.door < 0.5) l.push(box("door", { x: 4, y: 24, w: 92, h: 42 }));
+        else l.push(box("door", { x: 8, y: -15, w: 84, h: 15 }));
       } else l.push(box("door", { x: 6, y: 20, w: 88, h: 9 }));
     }
     if (!K.washer) {
@@ -804,7 +805,7 @@
   function lintPos(m) {
     const K = KINDS[m.kind];
     if (K.washer) return null;
-    if (K.top) return view === "window" ? { x: 32, y: 95, w: 36, h: 8 } : { x: 64, y: 22, w: 22, h: 6 };
+    if (K.top) return view === "window" ? { x: 34, y: 67, w: 32, h: 6 } : { x: 64, y: 22, w: 22, h: 6 };
     if (view === "window") return m.door > 0.6 ? { x: 39, y: 101, w: 22, h: 6 } : null;
     return { x: 38, y: 112, w: 24, h: 6 };
   }
@@ -1009,7 +1010,7 @@
   function drawPanel(m, t) {
     const K = KINDS[m.kind], P = panelOf(m.kind);
     // band
-    if (K.top) { rr(0, 0, 100, P.band + 2, 4); fs("#E6ECF3"); }
+    if (K.top) { rr(4, 0, 92, P.band + 2, 4); fs("#E6ECF3"); }
     else { ctx.beginPath(); ctx.moveTo(0, P.band); ctx.lineTo(100, P.band); ctx.lineWidth = LW; ctx.strokeStyle = INK; ctx.stroke(); }
     // soap drawer (front washer): slides out toward him; the soap shows in its cup
     if (P.drawer) {
@@ -1144,103 +1145,108 @@
     ctx.restore();
     circ(d.x, d.y, R); ctx.lineWidth = LW; ctx.strokeStyle = INK; ctx.stroke();
   }
-  // Looking down into a top-loader: the basket, the agitator or impeller, water, clothes and suds.
-  function drawTopBasket(m, d, t) {
-    const K = KINDS[m.kind], R = d.r;
+  function quad(x1, y1, x2, y2, x3, y3, x4, y4) {
+    ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.lineTo(x3, y3); ctx.lineTo(x4, y4); ctx.closePath();
+  }
+  // Looking down at an angle into a top-loader's tub: the rim is an oval (TOP), the floor sits TUB_D lower, so he
+  // sees the far half of the basket wall, the floor, the agitator standing up or the impeller lying on the floor,
+  // and the clothes rolling over in the water.
+  const TOP = { x: 50, y: 47, rx: 36, ry: 20 }, TUB_D = 17;
+  function tubPt(rho, al, h) {
+    return { x: TOP.x + Math.cos(al) * rho * TOP.rx * 0.9, y: TOP.y + Math.sin(al) * rho * TOP.ry * 0.9 + (1 - h) * TUB_D };
+  }
+  function drawTopTub(m, t) {
+    const K = KINDS[m.kind], c = TOP;
+    // the white rim around the opening
+    ctx.beginPath(); ctx.ellipse(c.x, c.y, c.rx + 3, c.ry + 2.4, 0, 0, TAU); fs("#E9EEF4", 1);
     ctx.save();
-    circ(d.x, d.y, R); ctx.clip();
-    ctx.fillStyle = "#B8C3D0"; ctx.fillRect(d.x - R, d.y - R, R * 2, R * 2);
-    // the basket wall with holes, turning in the spin
-    ctx.fillStyle = "#8D99AA";
-    for (let ring = 0; ring < 2; ring++) for (let i = 0; i < 28; i++) {
-      const a = m.basA + i * TAU / 28 + ring * 0.11, r0 = R * (0.86 + ring * 0.08);
-      circ(d.x + Math.cos(a) * r0, d.y + Math.sin(a) * r0, R * 0.022); ctx.fill();
+    ctx.beginPath(); ctx.ellipse(c.x, c.y, c.rx, c.ry, 0, 0, TAU); ctx.clip();
+    ctx.fillStyle = "#8E9AAB"; ctx.fillRect(c.x - c.rx, c.y - c.ry, c.rx * 2, c.ry * 2 + TUB_D);
+    // the far wall of the basket with its holes (they slide round in the spin)
+    for (let z = 0; z < 5; z++) for (let i = 0; i < 26; i++) {
+      const a = Math.PI + (i + 0.5) / 26 * Math.PI + ((m.basA % (TAU / 26)) + TAU / 26) % (TAU / 26) - TAU / 52;
+      const p = { x: c.x + Math.cos(a) * c.rx * 0.97, y: c.y + Math.sin(a) * c.ry * 0.97 + (z + 0.6) / 5 * TUB_D };
+      circ(p.x, p.y, 0.55); ctx.fillStyle = "#6F7B8D"; ctx.fill();
     }
-    circ(d.x, d.y, R * 0.8); ctx.lineWidth = LW * 0.6; ctx.strokeStyle = "rgba(29,35,64,0.25)"; ctx.stroke();
-    const list = inDrum(m).slice().sort((a, b) => a.h - b.h);
-    const drawAg = () => {
-      if (K.ag === "column") {
-        for (let i = 0; i < 4; i++) {
-          const a = m.agA + i * TAU / 4;
-          ctx.save(); ctx.translate(d.x, d.y); ctx.rotate(a);
-          rr(R * 0.15, -R * 0.05, R * 0.32, R * 0.1, R * 0.04); fs("#FFFFFF", 0.8);
-          ctx.restore();
-        }
-        circ(d.x, d.y, R * 0.2); fs("#FFFFFF");
-        circ(d.x, d.y, R * 0.12); fs("#E3E9F1", 0.7);
-        // fabric softener cup on top
-        ctx.save(); ctx.translate(d.x, d.y); ctx.rotate(m.agA);
-        line([-R * 0.08, 0, R * 0.08, 0], LW * 0.8, "#8A94A6"); ctx.restore();
-      } else {
-        circ(d.x, d.y, R * 0.55); fs("#EEF2F7");
-        for (let i = 0; i < 6; i++) {
-          const a = m.agA + i * TAU / 6;
-          ctx.beginPath();
-          ctx.moveTo(d.x + Math.cos(a) * R * 0.1, d.y + Math.sin(a) * R * 0.1);
-          ctx.quadraticCurveTo(d.x + Math.cos(a + 0.4) * R * 0.32, d.y + Math.sin(a + 0.4) * R * 0.32, d.x + Math.cos(a + 0.25) * R * 0.53, d.y + Math.sin(a + 0.25) * R * 0.53);
-          ctx.lineWidth = LW * 1.2; ctx.strokeStyle = "#8A94A6"; ctx.lineCap = "round"; ctx.stroke();
-        }
-        circ(d.x, d.y, R * 0.1); fs("#C9D3E0", 0.8);
+    // the floor
+    ctx.beginPath(); ctx.ellipse(c.x, c.y + TUB_D, c.rx * 0.95, c.ry * 0.95, 0, 0, TAU); ctx.fillStyle = "#B4BFCC"; ctx.fill();
+    ctx.lineWidth = LW * 0.6; ctx.strokeStyle = "rgba(29,35,64,0.35)"; ctx.stroke();
+    const fy = c.y + TUB_D;
+    if (K.ag !== "column") {
+      // the impeller: a low disc with vanes on the floor
+      ctx.beginPath(); ctx.ellipse(c.x, fy, c.rx * 0.55, c.ry * 0.55, 0, 0, TAU); fs("#EEF2F7", 0.8);
+      for (let i = 0; i < 6; i++) {
+        const a = m.agA + i * TAU / 6;
+        line([c.x + Math.cos(a) * c.rx * 0.1, fy + Math.sin(a) * c.ry * 0.1, c.x + Math.cos(a + 0.35) * c.rx * 0.52, fy + Math.sin(a + 0.35) * c.ry * 0.52 - 0.8], LW * 1.3, "#8A94A6");
       }
-    };
-    // the impeller lies under the clothes; the column stands up through them
-    if (K.ag !== "column") drawAg();
-    list.forEach((it, i) => {
-      if (K.ag === "column" && i === Math.floor(list.length * 0.6)) drawAg();
-      const x = d.x + Math.cos(it.al) * it.rho * R, y = d.y + Math.sin(it.al) * it.rho * R;
-      drawGarment(it, x, y, it.s * R * (0.8 + 0.35 * it.h), it.rot + it.al);
-    });
-    if (K.ag === "column" && list.length < 2) drawAg();
+      ctx.beginPath(); ctx.ellipse(c.x, fy - 1, c.rx * 0.1, c.ry * 0.1, 0, 0, TAU); fs("#C9D3E0", 0.8);
+    }
+    const list = inDrum(m).map((it) => ({ it, p: tubPt(it.rho, it.al, it.h), back: Math.sin(it.al) < 0 })).sort((a, b) => a.p.y - b.p.y);
+    const drawOne = (q) => drawGarment(q.it, q.p.x, q.p.y, q.it.s * c.rx * (0.95 + 0.25 * q.it.h), q.it.rot + q.it.al * 0.5);
+    list.forEach((q) => { if (q.back || K.ag !== "column") drawOne(q); });
+    if (K.ag === "column") {
+      // the column agitator stands up from the floor; its fins twist with it
+      const top = c.y + 0.08 * TUB_D - 3, w = 4.2;
+      quad(c.x - w - 1.5, fy, c.x + w + 1.5, fy, c.x + w, top, c.x - w, top); fs("#FFFFFF", 1);
+      for (let i = 0; i < 4; i++) {
+        const y = top + 5 + i * ((fy - top - 6) / 3.5), a = m.agA * 1.6 + i * 0.9, ex = (w + 3.5) * Math.cos(a);
+        line([c.x - ex, y + Math.sin(a) * 1.2, c.x + ex, y - Math.sin(a) * 1.2], LW * 2.2, INK);
+        line([c.x - ex, y + Math.sin(a) * 1.2, c.x + ex, y - Math.sin(a) * 1.2], LW * 1.1, "#FFFFFF");
+      }
+      ctx.beginPath(); ctx.ellipse(c.x, top, w, 1.8, 0, 0, TAU); fs("#E3E9F1", 1);
+      ctx.save(); ctx.translate(c.x, top); ctx.rotate(0); line([Math.cos(m.agA) * -2.5, Math.sin(m.agA) * -0.9, Math.cos(m.agA) * 2.5, Math.sin(m.agA) * 0.9], LW * 0.9, "#8A94A6"); ctx.restore();
+      list.forEach((q) => { if (!q.back) drawOne(q); });
+    }
+    // water: its surface is an oval at the water's height; below it everything is tinted
     if (m.water > 0.01) {
-      circ(d.x, d.y, R); ctx.fillStyle = "rgba(70,150,235," + (0.15 + m.water * 0.25).toFixed(2) + ")"; ctx.fill();
-      // ripples from the agitator
-      ctx.strokeStyle = "rgba(255,255,255,0.5)"; ctx.lineWidth = LW * 0.7;
+      const ys = c.y + (1 - m.water * 0.9) * TUB_D;
+      ctx.beginPath(); ctx.ellipse(c.x, ys, c.rx, c.ry, 0, 0, TAU); ctx.rect(c.x - c.rx, ys, c.rx * 2, c.ry + TUB_D);
+      ctx.fillStyle = "rgba(70,150,235," + (0.18 + m.water * 0.2).toFixed(2) + ")"; ctx.fill();
+      ctx.strokeStyle = "rgba(255,255,255,0.55)"; ctx.lineWidth = LW * 0.7;
       for (let i = 0; i < 3; i++) {
         const k = (t * (0.3 + m.agK * 0.4) + i / 3) % 1;
-        circ(d.x, d.y, R * (0.25 + k * 0.7)); ctx.globalAlpha = 1 - k; ctx.stroke(); ctx.globalAlpha = 1;
+        ctx.globalAlpha = 1 - k; ctx.beginPath(); ctx.ellipse(c.x, ys, c.rx * (0.2 + k * 0.75), c.ry * (0.2 + k * 0.75), 0, 0, TAU); ctx.stroke();
+      }
+      ctx.globalAlpha = 1;
+      if (m.suds > 0.02) {
+        ctx.fillStyle = "rgba(255,255,255,0.92)"; ctx.strokeStyle = "rgba(29,35,64,0.25)"; ctx.lineWidth = LW * 0.5;
+        sudsBlobs(m, Math.round(6 + m.suds * 28), (a, b, s2, w) => {
+          const ang = a * TAU + m.agA * 0.3, r = 0.25 + b * 0.7;
+          circ(c.x + Math.cos(ang) * r * c.rx, ys + Math.sin(ang) * r * c.ry + w * 0.3, 2.2 * s2 * (0.6 + m.suds)); ctx.fill(); ctx.stroke();
+        });
       }
     }
-    if (m.suds > 0.02) {
-      const n = Math.round(6 + m.suds * 30);
-      ctx.fillStyle = "rgba(255,255,255,0.92)"; ctx.strokeStyle = "rgba(29,35,64,0.25)"; ctx.lineWidth = LW * 0.5;
-      sudsBlobs(m, n, (a, b, s, w) => {
-        const ang = a * TAU + m.agA * 0.3, r = R * (0.3 + b * 0.62);
-        circ(d.x + Math.cos(ang) * r, d.y + Math.sin(ang) * r, R * 0.07 * s * (0.6 + m.suds) * (1 + w * 0.06)); ctx.fill(); ctx.stroke();
-      });
-    }
-    // soap poured in waits on the clothes as a blue puddle until the water comes
-    if (m.soap > 0.02 && !m.run) { circ(d.x + R * 0.35, d.y + R * 0.3, R * 0.16 * m.soap + R * 0.04); ctx.fillStyle = "rgba(62,142,232,0.85)"; ctx.fill(); }
+    // soap poured in waits on the clothes until the water comes
+    if (m.soap > 0.02 && !m.run) { ctx.beginPath(); ctx.ellipse(c.x + 10, c.y + TUB_D - 2, 4 + 6 * m.soap, 1.6 + 2.2 * m.soap, 0, 0, TAU); ctx.fillStyle = "rgba(62,142,232,0.9)"; ctx.fill(); }
+    // the water pours in from the back of the rim
     if (m.run && (phase(m) === "fill" || phase(m) === "fill2")) {
-      // the water pours in at the back
-      ctx.fillStyle = "rgba(95,180,255,0.85)";
-      for (let i = 0; i < 6; i++) { const k = (t * 2 + i / 6) % 1; circ(d.x + (hash(i) - 0.5) * R * 0.2, d.y - R * 0.88 + k * R * 0.1, R * (0.04 + k * 0.05)); ctx.fill(); }
+      const ys = c.y + (1 - m.water * 0.9) * TUB_D;
+      ctx.fillStyle = "rgba(95,180,255,0.85)"; ctx.fillRect(c.x + 14, c.y - c.ry + 1, 2.4, ys - (c.y - c.ry + 1) + 2);
     }
     ctx.restore();
-    circ(d.x, d.y, R); ctx.lineWidth = LW; ctx.strokeStyle = INK; ctx.stroke();
+    ctx.beginPath(); ctx.ellipse(c.x, c.y, c.rx, c.ry, 0, 0, TAU); ctx.lineWidth = LW; ctx.strokeStyle = INK; ctx.stroke();
   }
-  // Looking down into the top dryer: a drum on its side (axle left to right) seen from above through the hatch.
-  function drawTopDryerDrum(m, d, t) {
-    const R = d.r, X0 = 18, X1 = 82, Y0 = d.y - 24, Y1 = d.y + 24;
+  // The top dryer: a hatch in the top, and under it the drum lying on its side (axle left to right) turning toward
+  // him, so the lifters and the clothes come over the top and tumble down.
+  function drawTopHatch(m, t) {
+    const X0 = 18, X1 = 82, Y0 = 29, Y1 = 63, cy = (Y0 + Y1) / 2, hh = (Y1 - Y0) / 2;
+    quad(X0 - 3, Y1 + 2.5, X1 + 3, Y1 + 2.5, X1 + 1, Y0 - 2.5, X0 - 1, Y0 - 2.5); fs("#E9EEF4", 1);
     ctx.save();
-    rr(X0, Y0, X1 - X0, Y1 - Y0, 6); ctx.clip();
+    quad(X0, Y1, X1, Y1, X1 - 2, Y0, X0 + 2, Y0); ctx.clip();
     const g = ctx.createLinearGradient(0, Y0, 0, Y1);
-    g.addColorStop(0, "#8D98A8"); g.addColorStop(0.5, "#C9D1DC"); g.addColorStop(1, "#8D98A8");
+    g.addColorStop(0, "#7F8B9C"); g.addColorStop(0.55, "#C9D1DC"); g.addColorStop(1, "#8D98A8");
     ctx.fillStyle = g; ctx.fillRect(X0, Y0, X1 - X0, Y1 - Y0);
-    // lifters pass under the hatch as the drum turns
     for (let i = 0; i < 3; i++) {
-      const a = m.drumA + i * TAU / 3, c = Math.cos(a);
-      if (c < 0) continue;
-      const y = d.y + Math.sin(a) * 24;
-      rr(X0 + 2, y - 1.6, X1 - X0 - 4, 3.2, 1.5); fs("#E3E8EF", 0.7);
+      const a = m.drumA + i * TAU / 3;
+      if (Math.cos(a) < 0) continue;
+      const y = cy + Math.sin(a) * hh;
+      rr(X0 + 2, y - 1.4, X1 - X0 - 4, 2.8, 1.4); fs("#E3E8EF", 0.7);
     }
     const list = inDrum(m).slice().sort((a, b) => b.y - a.y);
-    list.forEach((it) => {
-      const up = -it.y;    // higher in the drum: nearer to him, so bigger
-      drawGarment(it, d.x + it.z * 24, d.y + it.x * 26, it.s * R * (1.05 + 0.35 * up), it.rot);
-    });
+    list.forEach((it) => drawGarment(it, 50 + it.z * 22, cy + it.x * hh * 1.05, it.s * 30 * (1 + 0.35 * -it.y), it.rot));
     if (m.heat > 0.02) { ctx.fillStyle = "rgba(255,140,40," + (0.12 * m.heat).toFixed(3) + ")"; ctx.fillRect(X0, Y0, X1 - X0, Y1 - Y0); }
     ctx.restore();
-    rr(X0, Y0, X1 - X0, Y1 - Y0, 6); ctx.lineWidth = LW; ctx.strokeStyle = INK; ctx.stroke();
+    quad(X0, Y1, X1, Y1, X1 - 2, Y0, X0 + 2, Y0); ctx.lineWidth = LW; ctx.strokeStyle = INK; ctx.stroke();
   }
   function drawGlass(x, y, r) {
     circ(x, y, r); ctx.fillStyle = "rgba(170,210,240,0.22)"; ctx.fill();
@@ -1386,34 +1392,34 @@
   function drawTopMachine(m, t) {
     const K = KINDS[m.kind], washer = K.washer, ins = view === "inside", P = panelOf(m.kind);
     if (!ins) {
-      // seen from above the front: backsplash, the top with its lid, the short front face
-      rr(0, P.band, 100, 108 - P.band, 4); fs(K.body, 1.5);
-      rr(0, 104, 100, 26, 4); fs(mix(K.body, "#1D2340", 0.1), 1.5);
-      rr(4, 122, 92, 5, 2); fs(mix(K.body, "#1D2340", 0.18), 0.7);
-      drawPanel(m, t);
-      const d = drumOf(m.kind, "window");
-      const lid = washer ? { x: 8, y: 28, w: 84, h: 72 } : { x: 8, y: 26, w: 84, h: 68 };
-      // the opening
-      rr(lid.x + 2, lid.y + 2, lid.w - 4, lid.h - 4, 7); fs("#7D8899");
-      if (washer) drawTopBasket(m, d, t); else drawTopDryerDrum(m, d, t);
-      if (m.door < 0.5) {
-        // the glass lid, closed
-        ctx.globalAlpha = 1 - m.door * 2;
-        rr(lid.x, lid.y, lid.w, lid.h, 8); ctx.fillStyle = "rgba(170,210,240,0.25)"; ctx.fill();
-        ctx.lineWidth = LW * 3.5; ctx.strokeStyle = mix(K.body, "#1D2340", 0.08); ctx.stroke();
+      // Seen from the front and a little above: the front face, the top (shorter, it goes away from him), the panel
+      // standing on its back edge, and through the glass lid the tub (round, so an oval from here).
+      quad(0, 76, 100, 76, 96, 22, 4, 22); fs(mix(K.body, "#FFFFFF", 0.4), 1.5);
+      rr(0, 74, 100, 56, 4); fs(K.body, 1.5);
+      rr(4, 122, 92, 5, 2); fs(mix(K.body, "#1D2340", 0.12), 0.7);
+      line([10, 84, 90, 84], LW * 0.6, "rgba(29,35,64,0.18)");
+      if (m.door > 0.02) {
+        // the lid open, leaning back behind the panel (the buttons stay in front)
+        const k = m.door, y1 = lerp(25, -14, k), y0 = 25;
+        quad(7, y0, 93, y0, lerp(93, 91, k), y1, lerp(7, 9, k), y1); ctx.fillStyle = "rgba(170,210,240," + (0.12 + 0.1 * (1 - k)).toFixed(2) + ")"; ctx.fill();
+        ctx.lineWidth = LW * 2.4; ctx.strokeStyle = "rgba(160,172,190,0.9)"; ctx.stroke();
         ctx.lineWidth = LW; ctx.strokeStyle = INK; ctx.stroke();
-        ctx.beginPath(); ctx.moveTo(lid.x + 10, lid.y + 18); ctx.lineTo(lid.x + 22, lid.y + 6); ctx.lineWidth = 2; ctx.strokeStyle = "rgba(255,255,255,0.7)"; ctx.lineCap = "round"; ctx.stroke();
-        rr(lid.x + lid.w / 2 - 8, lid.y + lid.h - 4, 16, 3, 1.5); fs("#C2CCD8", 0.7);
+        line([20, y0 - 3, 26, y1 + 4], 1.4, "rgba(255,255,255,0.6)");
+      }
+      drawPanel(m, t);
+      if (washer) drawTopTub(m, t); else drawTopHatch(m, t);
+      if (!washer) { const lp = lintPos(m); drawLint(m, t, lp.x, lp.y, lp.w, lp.h); }
+      if (m.door < 0.5) {
+        // the glass lid lying shut on the top
+        ctx.globalAlpha = 1 - m.door * 2;
+        quad(3, 73, 97, 73, 93, 25, 7, 25); ctx.fillStyle = "rgba(170,210,240,0.22)"; ctx.fill();
+        ctx.lineWidth = LW * 3; ctx.strokeStyle = mix(K.body, "#1D2340", 0.12); ctx.stroke();
+        ctx.lineWidth = LW; ctx.strokeStyle = INK; ctx.stroke();
+        line([16, 62, 30, 32], 2, "rgba(255,255,255,0.7)"); line([24, 64, 36, 38], 1.2, "rgba(255,255,255,0.5)");
+        rr(42, 70, 16, 3, 1.5); fs("#C2CCD8", 0.7);
         ctx.globalAlpha = 1;
       }
-      if (m.door > 0.02) {
-        // the lid standing up against the back
-        const hh = 5 * m.door;
-        rr(lid.x, lid.y - hh + 2, lid.w, hh, 3); ctx.fillStyle = "rgba(170,210,240,0.55)"; ctx.fill();
-        ctx.lineWidth = LW; ctx.strokeStyle = INK; ctx.stroke();
-      }
-      if (glowOn("door")) { if (m.door < 0.5) glowBox(lid.x, lid.y, lid.w, lid.h, t); else glowBox(lid.x, lid.y - 3, lid.w, 5, t); }
-      if (!washer) { const lp = lintPos(m); drawLint(m, t, lp.x, lp.y, lp.w, lp.h); }
+      if (glowOn("door")) { if (m.door < 0.5) glowBox(4, 24, 92, 50, t); else glowBox(8, -14, 84, 13, t); }
       return;
     }
     // Inside: the machine seen from the front with its front panel off
