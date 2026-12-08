@@ -1664,7 +1664,7 @@
     "load tip dump dig scrape spread wrap stack bale mow chop rake send gather pen line sort crank wind pump squeeze flick " +
     "fling aim shoot ring knock sow cover peel slice dice whisk beat knead serve plate set place connect join attach color " +
     "colour print grab carry bounce blow follow hang keep sharpen scrub walk shut hook cook use pat rub tickle pet dunk " +
-    "trace write").split(" ");
+    "trace write clean").split(" ");
   var DO_SET = {};
   DO_WORDS.forEach(function (w) { DO_SET[w] = 1; });
   // An instruction if any sentence in the line starts with a doing word ("A big rock is stuck. Tap it!").

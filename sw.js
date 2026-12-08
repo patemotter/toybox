@@ -393,7 +393,17 @@ const CORE = [
   "./christmas/icons/icon-180.png",
   "./christmas/icons/icon-192.png",
   "./christmas/icons/icon-512.png",
-  "./christmas/icons/icon-maskable-512.png"
+  "./christmas/icons/icon-maskable-512.png",
+
+  // Laundry
+  "./laundry/",
+  "./laundry/index.html",
+  "./laundry/index.js",
+  "./laundry/manifest.webmanifest",
+  "./laundry/icons/icon-180.png",
+  "./laundry/icons/icon-192.png",
+  "./laundry/icons/icon-512.png",
+  "./laundry/icons/icon-maskable-512.png"
 ];
 
 self.addEventListener("install", (event) => {

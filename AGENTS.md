@@ -85,7 +85,7 @@ Show a number only when it has a **real, obvious benefit** — he reads, counts,
 
 ### Making things intuitive & hands-on
 - **One obvious first action** + at most one short coach line.
-- **He does the work:** Direct manipulation on the machine from the **operator's view**. Every drawn control works; remove duplicate HTML buttons. No green button playing a whole job for him.
+- **He does the work:** Direct manipulation on the machine from the **operator's view**. Every drawn control works; remove duplicate HTML buttons. No green button playing a whole job for him. The rule protects what he *can* do; watching what a real machine does by itself (a wash cycle, a spin) is fine and can be the main fun (the dad, 2026-12-08).
 - **One press is always enough:** Every drag, turn, hold, pull, or flick on a drawn control also works with a single tap (that control's motion, never the whole job); dragging stays richer (`Toybox.press`).
 - **Short and direct:** Fun payoff within seconds. Drop procedural extras/chores (material/size pickers, chuck keys, waiting for spindle stop, repeated passes) or automate them.
 - **Plain, literal, complete English:** Action buttons use verb phrases (`"Make the rows"`, never `"Beds!"`). Instructions name who does what to what with no vague pronouns (`"Drive the tractor to the grain barn."`). Read labels aloud.
