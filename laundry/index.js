@@ -647,6 +647,7 @@
     if (K.washer && !inD && inB && m.items.every((it) => it.loc !== "basket" || it.dirt < 0.05)) return { say: "Move the clothes to the dryer.", part: "go" };
     if (!K.washer && !inD && inB && m.items.every((it) => it.loc !== "basket" || it.wet < 0.05)) return null;   // dry and done
     if (!inD && !inB) return { say: "Tap New for more laundry.", part: null };
+    if (!K.washer && m.lint > 0.05 && !inD && !K.top && !m.open && view === "window") return { say: "Open the door.", part: "door" };
     if (!K.washer && m.lint > 0.05 && !inD) return { say: "Clean the lint screen.", part: "lint" };
     if (!inD) return { say: K.washer ? "Put the clothes in the washer." : "Put the clothes in the dryer.", part: "basket" };
     if (K.washer && m.soap < 0.3) return { say: K.top ? "Pour the soap into the washer." : "Put the soap in the soap drawer.", part: "bottle" };
@@ -821,7 +822,7 @@
     ];
     return [
       { id: "heater", x: 82, y: 38, r: 6 }, { id: "fan", x: 18, y: 116, r: 5 }, { id: "motor", x: 72, y: 117, r: 5 },
-      { id: "duct", x: 4, y: 118, r: 4 }, { id: "belt", x: 50, y: 76 + 40, r: 2.5 }
+      { id: "duct", x: 4, y: 118, r: 4 }, { id: "belt", x: 10.5, y: 76, r: 2.5 }
     ];
   }
   function partPt(id) {
@@ -842,8 +843,9 @@
         const b = p.box, dx = Math.max(b[0] - w.x, 0, w.x - (b[0] + b[2])), dy = Math.max(b[1] - w.y, 0, w.y - (b[1] + b[3]));
         d = Math.hypot(dx, dy) - 0.01;
       } else d = Math.hypot(w.x - p.x, w.y - p.y) - p.r;
-      // small parts win over the big drum circle they sit on
-      if (p.id === "drum") d += 0.5;
+      // A finger on a part: the smallest part under it wins (the lint screen and the door sit on the big drum).
+      // Near no part: the nearest one within reach.
+      if (d <= 0) d = -1000 + (p.box ? Math.min(p.box[2], p.box[3]) : p.r * 2) + (p.id === "drum" ? 500 : 0);
       if (d <= reach && d < bd) { bd = d; best = p.id; }
     });
     return best;
@@ -862,7 +864,10 @@
       } else if (part === "dial" && !m.run) {
         const P = panelOf(m.kind).dial, w = world(s.x, s.y);
         drag = { k: "dial", a0: Math.atan2(w.y - P.y, w.x - P.x), acc: 0 };
-      }
+      } else if (part === "lint") {
+        // pulling the lint screen out cleans it, the same as a tap
+        tapPart("lint");
+      } else if (part && part !== "drum") drag = { k: "tap", part };
     },
     move: (part, e, s) => {
       if (!drag || locked()) return;
@@ -885,30 +890,32 @@
         if (!KINDS[m.kind].top && m.soap > 0.05) BT.closeAt = now() + 0.7;
         saveSoon();
       } else if (d.k === "dial") m.dialA = null;
+      else if (d.k === "tap" && !locked()) tapPart(d.part);
     },
-    tap: (part) => {
-      if (locked()) return;
-      const m = M();
-      if (part === "start") tapStart(m);
-      else if (part === "dial") turnDial(m, 1);
-      else if (part === "temp") tapTemp(m);
-      else if (part === "door") tapDoor(m);
-      else if (part === "basket") tapBasket(m);
-      else if (part === "bottle") tapBottle(m);
-      else if (part === "drawer") tapDrawer(m);
-      else if (part === "lint") tapLint(m);
-      else if (part === "lcd") { tagPart("lcd"); }
-      else if (part === "drum") {
-        if (!m.run && m.done && inDrum(m).length) unloadClothes(m);
-        else if (!m.run && !inDrum(m).length && inBasket(m).length && m.open) loadClothes(m);
-        else tagPart(KINDS[m.kind].washer && KINDS[m.kind].top && view === "inside" ? "basketw" : "drum");
-      } else if (part) tagPart(part);
-      else {
-        const w = want();
-        if (w && w.say) hint(w.say, w.part);
-      }
-    }
+    tap: (part) => tapPart(part)
   });
+  function tapPart(part) {
+    if (locked()) return;
+    const m = M();
+    if (part === "start") tapStart(m);
+    else if (part === "dial") turnDial(m, 1);
+    else if (part === "temp") tapTemp(m);
+    else if (part === "door") tapDoor(m);
+    else if (part === "basket") tapBasket(m);
+    else if (part === "bottle") tapBottle(m);
+    else if (part === "drawer") tapDrawer(m);
+    else if (part === "lint") tapLint(m);
+    else if (part === "lcd") { tagPart("lcd"); }
+    else if (part === "drum") {
+      if (!m.run && m.done && inDrum(m).length) unloadClothes(m);
+      else if (!m.run && !inDrum(m).length && inBasket(m).length && m.open) loadClothes(m);
+      else tagPart(KINDS[m.kind].washer && KINDS[m.kind].top && view === "inside" ? "basketw" : "drum");
+    } else if (part) tagPart(part);
+    else {
+      const w = want();
+      if (w && w.say) hint(w.say, w.part);
+    }
+  }
 
   // =====================================================================================================
   // Drawing helpers
@@ -1670,6 +1677,8 @@
           drum: inDrum(m).length, basket: inBasket(m).length, coach: coach.text(), want: (want() || {}).part || null, go: !goBtn.hidden };
       },
       pt: (id) => partPt(id),
+      // every part, and what a finger on its middle would hit
+      hits: () => partList().map((q) => { const v = vp(q.x, q.y); return [q.id, hit(v.x, v.y)]; }),
       tap: (id) => {
         const m = M();
         const fn = { start: tapStart, door: tapDoor, basket: tapBasket, bottle: tapBottle, drawer: tapDrawer, lint: tapLint, temp: tapTemp, dial: (q) => turnDial(q, 1) }[id];
