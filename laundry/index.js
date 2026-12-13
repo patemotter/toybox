@@ -110,7 +110,7 @@
       it.rho = 0.55 + hash(it.i + 23) * 0.3; it.h = 0.05; it.ph = hash(it.i + 19) * TAU;
     } else {
       it.th = (hash(it.i + 29) - 0.5) * 1.2; it.fall = false;
-      const r = 1 - it.s - it.off;
+      const r = 1 - it.s * 1.15 - it.off * 0.5;
       it.x = r * Math.sin(it.th); it.y = r * Math.cos(it.th);
     }
   }
@@ -385,7 +385,7 @@
     const om = m.om;
     list.forEach((it) => {
       if (it.loc !== "drum") return;
-      const rr0 = 1 - it.s - it.off;
+      const rr0 = 1 - it.s * 1.15 - it.off * 0.5;
       const ys = 1 - m.water * 0.7;     // the water's surface (drum units, y down from the center)
       if (!it.fall) {
         it.th += om * dt;
@@ -1076,7 +1076,8 @@
     if (glowOn("start")) glowBox(st.x, st.y, st.w, st.h, t);
   }
   // The inside of a drum on its side (front washer, dryers): steel with holes (washer) and lifters.
-  function drawSideDrum(m, d, washer, t, R) {
+  function drawSideDrum(m, d, washer, t, R, big) {
+    big = big || 1;    // how big the clothes look (bigger through the window)
     ctx.save();
     circ(d.x, d.y, R); ctx.clip();
     ctx.fillStyle = washer ? "#AEB9C7" : "#C3CBD6"; ctx.fillRect(d.x - R, d.y - R, R * 2, R * 2);
@@ -1114,7 +1115,7 @@
     }
     // clothes (behind the water's surface tint they look under water)
     const list = inDrum(m).slice().sort((a, b) => a.z - b.z);
-    list.forEach((it) => drawGarment(it, d.x + it.x * R, d.y + it.y * R, it.s * R, it.rot));
+    list.forEach((it) => drawGarment(it, d.x + it.x * R, d.y + it.y * R, it.s * R * big, it.rot));
     if (m.water > 0.01) {
       ctx.beginPath(); ctx.moveTo(d.x - R, d.y + R);
       for (let i = 0; i <= 20; i++) { const x = d.x - R + i * R / 10; ctx.lineTo(x, ys + Math.sin(i * 0.9 + t * 3 + m.drumA * 2) * R * 0.03); }
@@ -1189,7 +1190,7 @@
       ctx.beginPath(); ctx.ellipse(c.x, fy - 1, c.rx * 0.1, c.ry * 0.1, 0, 0, TAU); fs("#C9D3E0", 0.8);
     }
     const list = inDrum(m).map((it) => ({ it, p: tubPt(it.rho, it.al, it.h), back: Math.sin(it.al) < 0 })).sort((a, b) => a.p.y - b.p.y);
-    const drawOne = (q) => drawGarment(q.it, q.p.x, q.p.y, q.it.s * c.rx * (0.95 + 0.25 * q.it.h), q.it.rot + q.it.al * 0.5);
+    const drawOne = (q) => drawGarment(q.it, q.p.x, q.p.y, q.it.s * c.rx * (1.35 + 0.3 * q.it.h), q.it.rot + q.it.al * 0.5);
     list.forEach((q) => { if (q.back || K.ag !== "column") drawOne(q); });
     if (K.ag === "column") {
       // the column agitator stands up from the floor; its fins twist with it
@@ -1250,7 +1251,7 @@
       rr(X0 + 2, y - 1.4, X1 - X0 - 4, 2.8, 1.4); fs("#E3E8EF", 0.7);
     }
     const list = inDrum(m).slice().sort((a, b) => b.y - a.y);
-    list.forEach((it) => drawGarment(it, 50 + it.z * 22, cy + it.x * hh * 1.05, it.s * 30 * (1 + 0.35 * -it.y), it.rot));
+    list.forEach((it) => drawGarment(it, 50 + it.z * 22, cy + it.x * hh * 1.05, it.s * 30 * (1.35 + 0.4 * -it.y), it.rot));
     if (m.heat > 0.02) { ctx.fillStyle = "rgba(255,140,40," + (0.12 * m.heat).toFixed(3) + ")"; ctx.fillRect(X0, Y0, X1 - X0, Y1 - Y0); }
     ctx.restore();
     quad(X0, Y1, X1, Y1, X1 - 2, Y0, X0 + 2, Y0); ctx.lineWidth = LW; ctx.strokeStyle = INK; ctx.stroke();
@@ -1316,7 +1317,7 @@
     if (!ins) {
       circ(50, 78, 33); fs("#C9D2DD");
       circ(50, 78, 30); fs("#5B6475");
-      drawSideDrum(m, { x: 50, y: 78 }, washer, t, 27.5);
+      drawSideDrum(m, { x: 50, y: 78 }, washer, t, 27.5, 1.75);
       if (!washer && m.door > 0.6) { const lp = lintPos(m); if (lp) drawLint(m, t, lp.x, lp.y, lp.w, lp.h); }
       if (m.door < 0.05) drawGlass(50, 78, 28);
       drawFrontDoor(m, t, false);
@@ -1361,7 +1362,7 @@
       circ(87, 33, 2.6); fs("#3E8EE8", 0.8); circ(93, 33, 2.6); fs("#E23B4E", 0.8);
       // tub around the drum
       circ(d.x, d.y + wob, d.r + 4.5); fs("#B9C3D0", 1.2);
-      drawSideDrum(m, { x: d.x, y: d.y + wob }, true, t, d.r);
+      drawSideDrum(m, { x: d.x, y: d.y + wob }, true, t, d.r, 1.25);
     } else {
       // dryer: belt round the drum, motor, blower fan, heater, lint screen and the air vent out the back
       const heatK = m.heat;
@@ -1374,7 +1375,7 @@
       // drum and belt
       circ(d.x, d.y, d.r + 2); fs("#2A3148", 0);
       ctx.lineWidth = LW * 2.2; ctx.strokeStyle = "#2A3148"; ctx.stroke();
-      drawSideDrum(m, d, false, t, d.r);
+      drawSideDrum(m, d, false, t, d.r, 1.25);
       line([d.x + 4, d.y + d.r + 2, 70, 117], LW * 1.4, "#2A3148"); line([d.x + 12, d.y + d.r, 74, 115], LW * 1.4, "#2A3148");
       rr(66, 112, 13, 9, 2.5); fs("#7A8699"); circ(72, 116.5, 2); fs("#C9D3E0", 0.7);
       // blower fan and vent
