@@ -76,7 +76,7 @@ cartoon faces" moment that was in most apps was removed on 2026-10-10: he really
 - Car Builder: car wash with spinning brushes and suds; a jump over a row of cones; a tow truck gives it a little ride.
 - Rocket Builder: a comet streaks past; a satellite waves; a flying saucer loops around (and beams up a cow, then puts it back).
 - Spin Shop: per toy: the wheel rolls off and back, the fan blows streamers, the pinwheel lifts off like a helicopter
-  seed, the jet's afterburner kicks on.
+  seed, a gust of wind blows leaves past the wind turbine, the jet's afterburner kicks on.
 - Jigsaw: the finished part of the picture comes alive (the excavator digs, the rocket puffs); loose pieces hop aside and back.
 - Blender: the blender dances on the counter with the lid bouncing; whipped cream and a cherry on the current smoothie.
 - Cutting Board: a little mouse peeks out, sniffs and scurries off; the cut pieces hop into a shape and back (the dad,

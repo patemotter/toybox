@@ -94,7 +94,7 @@ body.ending [data-action="surprise"] { pointer-events: none; opacity: 0.4; }
 .tb-tabs .tab[aria-selected="true"] { background: var(--accent); color: #1D2340; }
 .tb-tabs .tab-style { display: none; }
 
-.modes { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; }
+.modes { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 6px; }
 .mode {
   display: flex;
   flex-direction: column;
@@ -102,8 +102,9 @@ body.ending [data-action="surprise"] { pointer-events: none; opacity: 0.4; }
   gap: 2px;
   font-size: clamp(0.68rem, 2.9vw, 0.95rem);
   padding: 6px 1px 4px;
-  white-space: nowrap;
 }
+/* Two-word names ("Wind turbine") take two lines, so they stay big. */
+.mode span { white-space: normal; text-align: center; line-height: 1.05; }
 .mode svg { width: 44px; height: 44px; display: block; }
 /* All styles for the current thing share one row, so nothing is hidden off-screen. */
 .styles { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 6px; }
@@ -226,7 +227,7 @@ body.ending [data-action="surprise"] { pointer-events: none; opacity: 0.4; }
 @media (min-width: 700px) and (min-height: 700px) {
   .tb-panel { gap: 12px; }
   .panel-body > [data-pane] { width: 100%; max-width: 560px; justify-self: center; }
-  .modes { gap: 12px; }
+  .modes { gap: 8px; }
   .mode { font-size: 1.1rem; padding: 8px 4px 6px; }
   .mode svg { width: 64px; height: 64px; }
   .styles { gap: 10px; }
@@ -253,7 +254,7 @@ body.ending [data-action="surprise"] { pointer-events: none; opacity: 0.4; }
 @media (min-width: 700px) and (min-height: 700px) and (orientation: landscape) {
   .tb-body .tb-panel { width: min(42%, 520px); }
   .style { font-size: 14px; }
-  .modes { gap: 10px; }
+  .modes { gap: 6px; }
   .mode { font-size: 0.9rem; }
 }
 
@@ -499,6 +500,17 @@ body.ending [data-action="surprise"] { pointer-events: none; opacity: 0.4; }
       ],
       defaults: { count: 4, pattern: "turns", style: "classic", colors: { main: "Red", main2: "Blue", fold: "White", pin: "Yellow", stick: "Brown" } }
     },
+    turbine: {
+      label: "Wind turbine", one: "blade", many: "blades",
+      parts: [["main", "Blades"], ["main2", "Blades 2"], ["hub", "Hub"], ["tower", "Tower"]],
+      // The fit ranges don't overlap, so each style starts at its real number of blades.
+      styles: [
+        { id: "modern", label: "Modern", hide: [], fit: [1, 3, 3] },
+        { id: "farm", label: "Farm", hide: [], fit: [9, 30, 18] },
+        { id: "mill", label: "Old mill", hide: [], fit: [4, 8, 4] }
+      ],
+      defaults: { count: 3, pattern: "one", style: "modern", colors: { main: "White", main2: "Red", hub: "Gray", tower: "White" } }
+    },
     jet: {
       label: "Jet engine", one: "blade", many: "blades", surprise: [10, 26],
       parts: [["main", "Blades"], ["main2", "Blades 2"], ["cowl", "Cowling"], ["spinner", "Spinner"], ["swirl", "Swirl"], ["lip", "Lip"]],
@@ -513,7 +525,7 @@ body.ending [data-action="surprise"] { pointer-events: none; opacity: 0.4; }
       defaults: { count: 18, pattern: "one", style: "airliner", colors: { main: "Gray", main2: "White", cowl: "White", spinner: "Black", swirl: "White", lip: "Gray" } }
     }
   };
-  var ORDER = ["wheel", "fan", "flower", "pinwheel", "jet"];
+  var ORDER = ["wheel", "fan", "flower", "pinwheel", "turbine", "jet"];
   // Ceiling-fan bulb colors: [id, name, glass color, glow color]. Rainbow gives each bulb its own color.
   var LIGHTS = [["warm", "Warm white", "#FFE3A0", "#FFC23D"], ["cool", "Cool white", "#E4F3FF", "#8CCBFF"], ["yellow", "Yellow", "#FFE04A", "#FFD000"],
     ["pink", "Pink", "#FF9FCF", "#FF5FAE"], ["blue", "Blue", "#8FD0FF", "#3FA4FF"], ["green", "Green", "#9BF0A6", "#3FD964"], ["rainbow", "Rainbow", ""]];
@@ -1119,7 +1131,100 @@ body.ending [data-action="surprise"] { pointer-events: none; opacity: 0.4; }
     return { still: still, spin: s, head: "translate(0 -45) scale(0.82)" };
   }
 
-  var DRAW = { wheel: drawWheel, fan: drawFan, flower: drawFlower, pinwheel: drawPinwheel, jet: drawJet };
+  // ---------- Wind turbine ----------
+  // The rotor turns clockwise, so each blade's fuller (trailing) side is on its left.
+  function drawTurbine(cfg) {
+    return cfg.style === "farm" ? turbineFarm(cfg) : cfg.style === "mill" ? turbineMill(cfg) : turbineModern(cfg);
+  }
+  function turbineBlade(cfg, i, d, sw) {
+    return '<path d="' + d + '" transform="rotate(' + (i * 360 / cfg.count).toFixed(3) + ')" data-c="' + mc(cfg, i) + '" fill="' + colorFor(cfg, i, cfg.count) +
+      '" stroke="' + OUT + '" stroke-width="' + sw + '" stroke-linejoin="round"/>';
+  }
+
+  // Modern: long slim blades with a rounded nose, on a tall smooth tower.
+  function turbineModern(cfg) {
+    var c = cfg.colors, n = cfg.count, s = "", i;
+    var still = '<g data-c="tower"><path d="M -10 -62 L 10 -62 L 21 246 L -21 246 Z" fill="' + hex(c.tower) + '" stroke="' + OUT + '" stroke-width="5" stroke-linejoin="round"/>' +
+      '<path d="M 4 -20 L 9 -20 L 17 243 L 8 243 Z" fill="rgba(29,35,64,0.13)"/>' +
+      '<path d="M -8 243 V 216 A 8 8 0 0 1 8 216 V 243 Z" fill="' + OUT + '"/></g>' +
+      '<g data-c="hub"><rect x="-31" y="-92" width="62" height="58" rx="17" fill="' + mix(hex(c.hub), OUT, 0.18) + '" stroke="' + OUT + '" stroke-width="5"/></g>';
+    var k = clamp(62 * halfSin(2 * Math.PI / n) / 24, 0.6, 1);
+    var trail = function (r) {
+      var u = clamp((r - 14) / 166, 0, 1);
+      return k * (u < 0.24 ? 9 + 15 * Math.sin(u / 0.24 * Math.PI / 2) : 24 - 19 * Math.pow((u - 0.24) / 0.76, 0.8));
+    };
+    var lead = function (r) { return k * (9 - 4 * clamp((r - 14) / 166, 0, 1)); };
+    var blade = profilePath(14, 180, trail, lead);
+    for (i = 0; i < n; i++) s += turbineBlade(cfg, i, blade, n > 12 ? 2.5 : 5);
+    s += '<g data-c="hub"><circle r="25" fill="' + hex(c.hub) + '" stroke="' + OUT + '" stroke-width="5"/>' +
+      '<circle r="11" fill="rgba(255,255,255,0.4)"/></g>';
+    return { still: still, spin: s, head: "translate(0 -62)" };
+  }
+
+  // Farm: a water-pumping windmill. Many short metal blades on two rings, a tail that holds it into the wind,
+  // and an open steel tower with the pump rod down the middle.
+  function turbineFarm(cfg) {
+    var c = cfg.colors, n = cfg.count, slot = 2 * Math.PI / n, X = -28, Y = -82, s = "", i;
+    var tower = hex(c.tower), legs = [];
+    function bar(x1, y1, x2, y2) { legs.push({ d: "M " + n2(x1) + " " + n2(y1) + " L " + n2(x2) + " " + n2(y2), col: tower }); }
+    function half(y) { return 10 + (y - Y) / (246 - Y) * 60; } // half the tower's width at height y
+    var ys = [Y + 60, 60, 140, 240];
+    for (i = 0; i < 3; i++) {
+      bar(X - half(ys[i]), ys[i], X + half(ys[i + 1]), ys[i + 1]);
+      bar(X + half(ys[i]), ys[i], X - half(ys[i + 1]), ys[i + 1]);
+      bar(X - half(ys[i]), ys[i], X + half(ys[i]), ys[i]);
+    }
+    bar(X, Y, X, 244);
+    bar(X - half(Y), Y, X - half(244), 244);
+    bar(X + half(Y), Y, X + half(244), 244);
+    var still = '<g data-c="tower">' + strokes(legs, 15, 7) +
+      strokes([{ d: "M " + X + " " + Y + " L 180 " + Y, col: tower }], 18, 9) +
+      '<path d="M 158 ' + (Y - 14) + " L 238 " + (Y - 46) + " L 224 " + Y + " L 238 " + (Y + 46) + " L 158 " + (Y + 14) + ' Z" fill="' + tower + '" stroke="' + OUT + '" stroke-width="5" stroke-linejoin="round"/></g>';
+    var spokes = [];
+    for (i = 0; i < 6; i++) spokes.push({ d: "M 0 0 L " + pt(150, i * Math.PI / 3), col: "#C3CAD4" });
+    s += strokes(spokes, 12, 5);
+    [84, 150].forEach(function (r) {
+      s += '<circle r="' + r + '" fill="none" stroke="' + OUT + '" stroke-width="12"/><circle r="' + r + '" fill="none" stroke="#C3CAD4" stroke-width="5"/>';
+    });
+    var h = Math.min(slot * 0.4, 0.2);
+    var blade = "M " + pt(66, -h * 0.85) + " L " + pt(182, -h) + " Q " + pt(188, 0) + " " + pt(182, h) + " L " + pt(66, h * 0.85) + " Z";
+    var fold = "M " + pt(66, h * 0.25) + " L " + pt(182, h * 0.35) + " L " + pt(182, h) + " L " + pt(66, h * 0.85) + " Z";
+    for (i = 0; i < n; i++) {
+      s += turbineBlade(cfg, i, blade, 4.5) +
+        '<path d="' + fold + '" transform="rotate(' + (i * 360 / n).toFixed(3) + ')" fill="rgba(29,35,64,0.16)" pointer-events="none"/>';
+    }
+    s += '<g data-c="hub"><circle r="27" fill="' + hex(c.hub) + '" stroke="' + OUT + '" stroke-width="6"/><circle r="8" fill="' + OUT + '"/></g>';
+    return { still: still, spin: s, head: "translate(" + X + " " + Y + ") scale(0.84)" };
+  }
+
+  // Old mill: wooden lattice sails on a mill building with a wooden cap.
+  function turbineMill(cfg) {
+    var c = cfg.colors, n = cfg.count, s = "", i, y, line = '" stroke="' + OUT + '" stroke-width="5" stroke-linejoin="round"/>';
+    var wood = "#8B5A3C";
+    function win(x, y) {
+      return '<rect x="' + (x - 13) + '" y="' + y + '" width="26" height="32" rx="4" fill="#5BC0EB" stroke="' + OUT + '" stroke-width="4"/>' +
+        '<path d="M ' + x + " " + y + " v 32 M " + (x - 13) + " " + (y + 16) + ' h 26" stroke="' + OUT + '" stroke-width="3"/>';
+    }
+    var still = '<path d="M -62 -58 Q -60 -132 0 -138 Q 60 -132 62 -58 Z" fill="' + wood + line +
+      '<g data-c="tower"><path d="M -58 -58 L 58 -58 L 94 246 L -94 246 Z" fill="' + hex(c.tower) + line +
+      '<path d="M 26 -55 L 56 -55 L 91 243 L 48 243 Z" fill="rgba(29,35,64,0.1)"/>' +
+      win(0, 24) + win(-34, 112) + win(34, 112) +
+      '<path d="M -24 245 V 194 A 24 24 0 0 1 24 194 V 245 Z" fill="' + wood + line +
+      '<circle cx="13" cy="210" r="4" fill="#FFC93C"/></g>';
+    var w = Math.min(50, 200 * halfSin(2 * Math.PI / n) * 0.7), lattice = "", many = n > 12; // many sails: thinner wood, so the colors still show
+    for (y = -74; y >= -170; y -= 24) lattice += "M 0 " + y + " H " + n2(-w) + " ";
+    if (!many) lattice += "M " + n2(-w / 2) + " -50 V -186";
+    var sail = "M 0 -50 H " + n2(-w) + " V -186 H 0 Z";
+    for (i = 0; i < n; i++) {
+      s += turbineBlade(cfg, i, sail, many ? 2.5 : 5) + '<g transform="rotate(' + (i * 360 / n).toFixed(3) + ')" pointer-events="none">' +
+        '<path d="' + lattice + '" fill="none" stroke="' + OUT + '" stroke-width="' + (many ? 1.5 : 3) + '"/>' +
+        '<path d="M 0 0 V -188" stroke="' + OUT + '" stroke-width="' + (many ? 7 : 15) + '" stroke-linecap="round"/><path d="M 0 0 V -188" stroke="' + wood + '" stroke-width="' + (many ? 3 : 7) + '" stroke-linecap="round"/></g>';
+    }
+    s += '<g data-c="hub"><circle r="22" fill="' + hex(c.hub) + '" stroke="' + OUT + '" stroke-width="5"/><circle r="7" fill="' + OUT + '"/></g>';
+    return { still: still, spin: s, head: "translate(0 -58)" };
+  }
+
+  var DRAW = { wheel: drawWheel, fan: drawFan, flower: drawFlower, pinwheel: drawPinwheel, turbine: drawTurbine, jet: drawJet };
 
   // still: drawn behind; spin: rotates; top: optional still layer in front (grilles, lights, shine).
   function svgInner(o) {
@@ -1186,7 +1291,7 @@ body.ending [data-action="surprise"] { pointer-events: none; opacity: 0.4; }
   // it glows and its colors show in the panel. Small details keep their colors.
   var PICKS = ["Red", "Orange", "Yellow", "Green", "Blue", "Purple", "Pink"];
   var PAINT = { wheel: ["main", "main2", "tire", "hub"], fan: ["main", "main2", "light"], flower: ["main", "main2", "middle", "stem"],
-    pinwheel: ["main", "main2", "stick"], jet: ["main", "main2", "cowl"] };
+    pinwheel: ["main", "main2", "stick"], turbine: ["main", "main2", "hub", "tower"], jet: ["main", "main2", "cowl"] };
   var picking = ""; // the part being colored, or "" when none is picked
   function partName(m, id) {
     var p = MODES[m].parts.filter(function (q) { return q[0] === (id === "main2" ? "main" : id); })[0];
@@ -1320,7 +1425,7 @@ body.ending [data-action="surprise"] { pointer-events: none; opacity: 0.4; }
     Array.prototype.forEach.call(document.querySelectorAll("[data-style]"), function (b) {
       var id = b.dataset.style;
       b.setAttribute("aria-pressed", String(id === cfg.style));
-      b.querySelector("svg").innerHTML = svgInner(DRAW[m](Object.assign({}, cfg, { style: id, count: fitCount(m, id, cfg.count) })));
+      b.querySelector("svg").innerHTML = svgInner(DRAW[m](Object.assign({}, cfg, { style: id, count: id === cfg.style ? cfg.count : fitCount(m, id, cfg.count) })));
     });
 
     $("num").textContent = n;
@@ -1397,7 +1502,10 @@ body.ending [data-action="surprise"] { pointer-events: none; opacity: 0.4; }
     // Another action puts the colors away (a speed change does not: it is just how fast it turns).
     if (picking && !t.dataset.color && !t.dataset.light && !t.dataset.speed) setPicking("");
     if (t.dataset.mode) { state.mode = t.dataset.mode; }
-    else if (t.dataset.style) { cfg.style = t.dataset.style; cfg.count = fitCount(state.mode, cfg.style, cfg.count); }
+    else if (t.dataset.style) {
+      // a new style may bring its own count; tapping the style he already has keeps his count
+      if (t.dataset.style !== cfg.style) { cfg.style = t.dataset.style; cfg.count = fitCount(state.mode, cfg.style, cfg.count); }
+    }
     else if (t.dataset.pattern) { cfg.pattern = t.dataset.pattern; }
     else if (t.dataset.speed) { state.speed = t.dataset.speed; }
     else if (t.dataset.color) {
@@ -1429,16 +1537,16 @@ body.ending [data-action="surprise"] { pointer-events: none; opacity: 0.4; }
   // ---------- Surprise: a fun moment for the toy on screen, right now (his toy and colors never change) ----------
   // Each toy has its own moment: the wheel rolls off and back, the fan's streamers flutter, the flower's petals
   // spin up and a few float off and grow back, the pinwheel lifts off like a helicopter seed and floats back
-  // down, the jet's afterburner glows. (The happy face on the hub was removed: the child didn't like it.)
-  // Reduced motion: the gentler moments only; the wheel and the pinwheel then just sparkle.
-  var SPECIAL = { wheel: "roll", fan: "streamers", flower: "petals", pinwheel: "seed", jet: "afterburner" };
+  // down, a gust of wind blows leaves past the wind turbine, the jet's afterburner glows. (The happy face on the hub was removed: the child didn't like it.)
+  // Reduced motion: the gentler moments only; the wheel, the pinwheel and the wind turbine then just sparkle.
+  var SPECIAL = { wheel: "roll", fan: "streamers", flower: "petals", pinwheel: "seed", turbine: "gust", jet: "afterburner" };
   var NS = "http://www.w3.org/2000/svg";
   var mo = null, moRaf = 0, liftT = "";
   function surprise() {
     if (Toybox.timer.locked()) return;
     if (mo) { sparkleAt(0, 0, 6, 160); return; }
     var kind = SPECIAL[state.mode];
-    if (!kind || (reduce && (kind === "roll" || kind === "seed"))) { sparkleAt(0, 0, 10, 200); return; }
+    if (!kind || (reduce && (kind === "roll" || kind === "seed" || kind === "gust"))) { sparkleAt(0, 0, 10, 200); return; }
     startMoment(kind);
   }
   function el(tag, attrs, parent) {
@@ -1491,7 +1599,7 @@ body.ending [data-action="surprise"] { pointer-events: none; opacity: 0.4; }
     var hub = toArt(spinG), hx = hub.e, hy = hub.f, hs = Math.hypot(hub.a, hub.b);
     var bb = spinG.getBBox(), R = Math.max(bb.width, bb.height) / 2 * hs;
     var M = kind === "roll" ? rollMoment(R) : kind === "streamers" ? streamerMoment(R) : kind === "petals" ? petalMoment(back, front) :
-      kind === "seed" ? seedMoment(hx, hy) : burnerMoment(back, front, hx, hy, R);
+      kind === "seed" ? seedMoment(hx, hy) : kind === "gust" ? gustMoment(back, front) : burnerMoment(back, front, hx, hy, R);
     M.kind = kind; M.t0 = performance.now();
     mo = M;
     function step(now) {
@@ -1634,6 +1742,44 @@ body.ending [data-action="surprise"] { pointer-events: none; opacity: 0.4; }
         if (t < 7.6) vel = dir * Math.max(Math.abs(vel), SPEEDS.zoom * (0.5 + 0.5 * rise));
         applyTransform();
         if (t > 7.8 && !this.sp) { this.sp = 1; sparkleAt(hx, hy, 6, 90); }
+      },
+      cleanup: function () {}
+    };
+  }
+
+  // A gust of wind: streaks and leaves blow across the stage and the blades speed up, then settle back to the
+  // picked speed by themselves (see frame).
+  function gustMoment(back, front) {
+    var v = visBox(), W = v.x1 - v.x0, H = v.y1 - v.y0, D = 7.5, dir = vel < 0 ? -1 : 1, i;
+    var cols = ["#F77F00", "#E63946", "#FFC93C", "#A7D129", "#2E9E5B"], leaves = [], streaks = [];
+    for (i = 0; i < 14; i++) {
+      var g = el("g", { transform: "translate(-9999 0)" }, i % 3 ? front : back);
+      el("path", { d: "M -20 0 Q 0 -17 20 0 Q 0 17 -20 0 Z", fill: cols[i % cols.length], stroke: OUT, "stroke-width": 4, "stroke-linejoin": "round" }, g);
+      el("path", { d: "M -28 0 H 10", fill: "none", stroke: OUT, "stroke-width": 3, "stroke-linecap": "round" }, g);
+      leaves.push({ g: g, t0: 0.2 + i * 0.24, y: v.y0 + H * (0.1 + 0.8 * ((i * 0.382) % 1)), ph: rnd(0, 6), rot: rnd(120, 260), len: rnd(2.4, 3.2), s: rnd(0.8, 1.2) });
+    }
+    for (i = 0; i < 6; i++) {
+      streaks.push({ p: el("path", { fill: "none", stroke: "#8CCBFF", "stroke-width": 7, "stroke-linecap": "round", opacity: "0" }, back),
+        t0: i * 0.6, y: v.y0 + H * (0.14 + 0.72 * ((i * 0.618) % 1)) });
+    }
+    return {
+      dur: D,
+      step: function (t) {
+        leaves.forEach(function (o) {
+          var a = t - o.t0, u = a / o.len;
+          if (u < 0 || u > 1) { o.g.setAttribute("transform", "translate(-9999 0)"); return; }
+          o.g.setAttribute("transform", "translate(" + n2(v.x0 - 50 + (W + 100) * u) + " " + n2(o.y + Math.sin(a * 2.6 + o.ph) * 34) + ") rotate(" + n2(o.rot * a) + ") scale(" + n2(o.s) + ")");
+        });
+        streaks.forEach(function (o) {
+          var u = (t - o.t0) / 2.2;
+          if (u < 0 || u > 1) { o.p.setAttribute("opacity", "0"); return; }
+          var x = v.x0 - 160 + (W + 160) * u;
+          o.p.setAttribute("d", "M " + n2(x) + " " + n2(o.y) + " q 40 -16 80 0 t 80 0");
+          o.p.setAttribute("opacity", n2(Math.sin(u * Math.PI) * 0.8));
+        });
+        // the wind pushes harder and harder, then dies down
+        var push = SPEEDS.zoom * easeIO(seg(t, 0.2, 2));
+        if (t < 4.6 && Math.abs(vel) < push) vel = dir * push;
       },
       cleanup: function () {}
     };

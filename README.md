@@ -4,7 +4,7 @@ A collection of small kids' apps that work offline. Each app is a self-contained
 
 | App | Folder |
 | --- | --- |
-| Spin Shop: build a wheel, fan, flower or pinwheel and spin it | [`spin-shop/`](spin-shop/) |
+| Spin Shop: build a wheel, fan, flower, pinwheel, wind turbine or jet engine and spin it | [`spin-shop/`](spin-shop/) |
 | Kaleidoscope: finger painting mirrored into a big spinning pattern | [`kaleidoscope/`](kaleidoscope/) |
 | Peg Drop: drop balls through glowing pegs and count them in the bins | [`peg-drop/`](peg-drop/) |
 | Rocket Builder: build a rocket and fly it to the Moon, to Mars or past every planet | [`rocket-builder/`](rocket-builder/) |
