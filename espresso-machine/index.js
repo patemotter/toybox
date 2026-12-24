@@ -1077,6 +1077,8 @@
   }
   function updCoach() {
     var t = coachLine();
+    var said = say.text && now() < say.until ? "1" : "0";   // an answer to a tap shows at once
+    if (coachEl.getAttribute("data-say") !== said) coachEl.setAttribute("data-say", said);
     if (t !== coachText) { coachText = t; coachEl.textContent = t; }
   }
 
@@ -2485,9 +2487,9 @@
   // ---------- Ghost hand ----------
   function ghostPt(elm, fx, fy) { var r = elm.getBoundingClientRect(); return [r.left + r.width * fx, r.top + r.height * fy]; }
   function tp(x, y) { return toPage(x, y); }
-  var ghost = Toybox.ghost({ max: 2, plan: function () {
+  var ghost = Toybox.ghost({ glow: true, max: 2, plan: function () {
     var st = S.step;
-    if (st === "choose") { var tile = choicesEl.querySelector("[data-drink]"); return tile && tile.offsetWidth ? { pts: [ghostPt(tile, 0.5, 0.45)], tap: true } : null; }
+    if (st === "choose") { var tile = choicesEl.querySelector("[data-drink]"); return tile && tile.offsetWidth ? { glow: false, pts: [ghostPt(tile, 0.5, 0.45)], tap: true } : null; }
     if ((st === "power" || st === "ready") && !M.on) return { pts: [tp(BTN.power, BY)], tap: true };
     if (st === "weigh" && !WG.done) { var d = scoopDrop(); return { pts: [tp(XB + 0.4, -3.9), tp(XB + 0.6, -5.0), tp(d.x, d.y)] }; }
     if (st === "hopper") return { pts: [tp(dcup.x, dcup.y - 0.6), tp(XG - 0.75, -10.0)] };

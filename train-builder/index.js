@@ -2134,12 +2134,12 @@
     if (state.layout === "switch" && !flipped) return "switch";
     return "";
   }
-  var ghost = Toybox.ghost({ max: 2, plan: function () {
+  var ghost = Toybox.ghost({ glow: true, max: 2, plan: function () {
     if (Toybox.timer.locked() || !run) return null;
     var ph = ghostPhase();
     if (ph === "engine" || ph === "car") {
       var tile = document.querySelector((ph === "engine" ? "#engPicks" : "#carPicks") + " button");
-      if (vis(tile)) return { pts: [ghostPt(tile, 0.5, 0.5)], tap: true };
+      if (vis(tile)) return { glow: false, pts: [ghostPt(tile, 0.5, 0.5)], tap: true };
       var tab = document.querySelector('.tab[data-tab="' + (ph === "engine" ? "engines" : "cars") + '"]');
       if (vis(tab)) return { pts: [ghostPt(tab, 0.5, 0.5)], tap: true };
       return null;

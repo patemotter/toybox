@@ -2951,7 +2951,7 @@
     }
     return { key: key, pts: [[t.x, t.y + 4]], hold: true };
   }
-  var ghost = Toybox.ghost({
+  var ghost = Toybox.ghost({ glow: true,
     ok: function () { return endPose === 0 && $("camout").hidden && !Object.keys(gest).length && !trig.on && ham.phase !== "tapin"; },
     onShow: function (p, on) { $("trigger").classList.toggle("nudge", on && !!p.nudge); },
     plan: function () {

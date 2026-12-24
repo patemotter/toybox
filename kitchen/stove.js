@@ -1724,7 +1724,7 @@
     var m = moveFor(ph);
     if (!m || doneMoves[m]) ghost.learned(); else ghost.again();
   }
-  var ghost = Toybox.ghost({ max: 2, plan: function () {
+  var ghost = Toybox.ghost({ glow: true, max: 2, plan: function () {
     if (Object.keys(tileDrags).length || Object.keys(stageDrags).length || swap) return null;
     var ph = phase(), tile, i;
     if (ph === "knob") {
@@ -1735,8 +1735,8 @@
     if ((ph === "pour" || ph === "again" || ph === "more") && isPan() && jug.st === "home") { var ps = pourSpot(); return { pts: [toPage(jug.x, jug.y), toPage(ps.x, ps.y)] }; }
     if (ph === "flip" && S.pc) { var c = toPage(PAN.x + S.pc.x, PAN.y); return { pts: [c, [c[0], c[1] - 0.75 * B]], dur: 2600 }; }
     if (ph === "plate" && S.pc) return { pts: [toPage(PAN.x + S.pc.x, PAN.y), toPage(PLATE.x, stackTopY() - 0.04)] };
-    if (ph === "top" && (tile = choicesEl.querySelector('[data-top="syrup"]'))) return { pts: [ghostPt(tile, 0.5, 0.45), toPage(PLATE.x, stackTopY() - 0.1)], carry: { html: ICON.syrup, size: 64 } };
-    if ((ph === "add" || ph === "more") && !isPan() && (tile = choicesEl.querySelector("[data-food]"))) return { pts: [ghostPt(tile, 0.5, 0.45), toPage(POT.x, POT.ty - 0.1)], carry: { html: tile.querySelector("svg").outerHTML, size: 64 } };
+    if (ph === "top" && (tile = choicesEl.querySelector('[data-top="syrup"]'))) return { glow: false, pts: [ghostPt(tile, 0.5, 0.45), toPage(PLATE.x, stackTopY() - 0.1)], carry: { html: ICON.syrup, size: 64 } };
+    if ((ph === "add" || ph === "more") && !isPan() && (tile = choicesEl.querySelector("[data-food]"))) return { glow: false, pts: [ghostPt(tile, 0.5, 0.45), toPage(POT.x, POT.ty - 0.1)], carry: { html: tile.querySelector("svg").outerHTML, size: 64 } };
     if (ph === "stir") {
       var wy = waterY(), p2 = [];
       for (i = 0; i <= 16; i++) { var b = i / 8 * TAU; p2.push(toPage(POT.x + Math.cos(b) * POT.rx * 0.55, wy + Math.sin(b) * POT.ry * 0.55)); }

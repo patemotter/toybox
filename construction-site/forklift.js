@@ -1584,8 +1584,11 @@
     var now = Date.now();
     var t = now < flashUntil ? flashText : coachWanted();
     if (ending || !t) { if (coach.text()) coach.clear(); coachShown = t ? "" : coachShown; return; }
-    // Each new line stays at least 6 s (longer for a long flash), then fades out.
-    if (t !== coachShown) { coachShown = t; coach.say(t, Math.max(6000, now < flashUntil ? flashUntil - now : 0) / 1000); }
+    if (t === coachShown) return;
+    coachShown = t;
+    // An answer to what he just did shows at once; the next step waits for a pause (common/toybox.js).
+    if (now < flashUntil) coach.say(t, Math.max(6000, flashUntil - now) / 1000);
+    else coach.step(t);
   }
 
   // ---------- Play timer hooks (the timer, sheet, toast and rest screen live in common/toybox.js) ----------
@@ -1665,7 +1668,7 @@
   }
   function forkPt() { return worldToScreen(F.x + F.dir * FORK * 0.6, F.h + 6); }
   // The ghost hand drags the forks to the next pallet's openings, then up, then to the place.
-  var ghost = Toybox.ghost({ max: 3, plan: function () {
+  var ghost = Toybox.ghost({ glow: true, max: 3, plan: function () {
     if (ending || drag || steps.length || auto || F.turn || F.slide) return null;
     var f = inStage(forkPt());
     if (F.load) {

@@ -1252,13 +1252,14 @@
     var t = coachText();
     if (t === lastCoach) return;
     lastCoach = t;
+    coachEl.setAttribute("data-say", tempCoach && t === tempCoach.text ? "1" : "0");   // an answer to a tap shows at once
     if (t) { coachEl.textContent = t; coachEl.classList.remove("off"); }
     else coachEl.classList.add("off");
   }
   function liveCount() { var n = 0; for (var i = 0; i < bubbles.length; i++) if (!bubbles[i].dead) n++; return n; }
 
   // Idle help shows the next move: the switch, then a bubble to pop, then the wand.
-  var ghost = Toybox.ghost({ plan: function () {
+  var ghost = Toybox.ghost({ glow: true, plan: function () {
     var r = view.getBoundingClientRect();
     if (!S.on && !learned.sw) {
       return { pts: [[r.left + mx(SW.x + SW.w / 2), r.top + my(SW.y + 18)]], tap: true };
@@ -1271,7 +1272,7 @@
         if (fy < b.r + 40 || b.x < 40 || b.x > W - 40) return;
         if (!best || b.r > best.r) best = b;
       });
-      if (best) return { pts: [[r.left + best.x + best.vx * 0.9, r.top + best.y + best.vy * 0.9]], tap: true, dur: 2000 };
+      if (best) return { pts: [[r.left + best.x + best.vx * 0.9, r.top + best.y + best.vy * 0.9]], tap: true, dur: 2000, glow: false };
     }
     if (!learned.wand && wand.held === null) {
       // From wherever the wand is, a slow wavy drag toward the middle of the sky.

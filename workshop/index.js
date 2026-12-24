@@ -1873,7 +1873,7 @@
   // Coach hint: a ghost finger showing what to do. It hides while a finger is down and comes back when idle.
   function drawHint(dt) {
     // Shown once per pause (about 5 s), then it waits for the next touch: it does not loop forever.
-    var h = J.hint, show = h && !J.done && !J.holds && J.ptr === null && J.idle > (J.hintShown ? 2.2 : 0.4) && J.hintT < 5.2;
+    var h = J.hint, show = h && !J.done && !J.holds && J.ptr === null && J.idle > (J.hintShown ? 10 : 0.4) && J.hintT < 5.2;
     if (!show) { if (J.hintOn) { jUI.innerHTML = ""; J.hintOn = false; } return; }
     J.hintT += dt;
     var t = J.hintT, s = "", x, y, k;

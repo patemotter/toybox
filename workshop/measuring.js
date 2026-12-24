@@ -2074,7 +2074,7 @@
   // ---------- Idle help: the Toybox ghost hand ----------
   // For the combination square, level, square and caliper (the tape draws its own hand on the canvas, pulling a
   // see-through tape, in tapeCoach and drawGhost). The coach says the move as the hand shows it.
-  if (!PJ) Toybox.ghost({ max: 3, onShow: function (p, on) { if (on) say(p.say); }, plan: function () {
+  if (!PJ) Toybox.ghost({ glow: true, max: 3, onShow: function (p, on) { if (on) say(p.say); }, plan: function () {
     if (busy() || S.tool === "tape" || Object.keys(drags).length) return null;
     var cr = cv.getBoundingClientRect();
     function scr(o) { return [cr.left + o.x, cr.top + o.y]; }
@@ -2192,7 +2192,7 @@
     pjCoach();
   }
   // The idle hand shows the current move: pull the hook, slide the square, draw along its edge.
-  if (PJ) Toybox.ghost({ max: 3, plan: function () {
+  if (PJ) Toybox.ghost({ glow: true, max: 3, plan: function () {
     if (busy() || Object.keys(drags).length || PJ.card || T.zip) return null;
     var cr = cv.getBoundingClientRect();
     function scr(x, y) { return [cr.left + x, cr.top + y]; }

@@ -115,16 +115,22 @@
  *        3 s, then back to the step line), coach.clear(), coach.busy() (drops the step line and lets a passing line
  *        finish), coach.avoid(x, y) (viewport px: a new instruction in the
  *        middle of the stage moves to the other half if it would cover that point, e.g. the part it names),
- *        coach.text(). One line at a time, at most about 5 words, verb first. Instructions are not persistent: one
- *        fades away after his first touch (at least 2 s after it appeared) or after 8 s, and comes back with the
- *        idle ghost hand; so the scene itself (a ring, a glow) must keep showing what to do next.
- *      var ghost = Toybox.ghost({ plan: fn, max: 3, idleMs: 4500, ok: fn, onShow: fn(plan, on) })
+ *        coach.text() (the line, shown or not). One line at a time, at most about 5 words, verb first. Only the first
+ *        instruction on a page shows at once; later steps are wordless until he has paused for 15 s, once a visit.
+ *        So the scene itself (a ring, a glow) must show what to do next. Use say() for an answer to a tap: it shows
+ *        at once, small at the bottom. The rules are at COACH_PAUSE below.
+ *      var ghost = Toybox.ghost({ plan: fn, max: 3, idleMs: 10000, ok: fn, onShow: fn(plan, on), glow: true })
  *        The idle ghost hand (the master look). plan() returns null or { pts: [[x, y], ...] (viewport px),
  *        tap: true | hold: true | (two or more points = a drag), carry: { html, size }, dur: ms, key: "pour" }.
- *        Each key shows at most `max` times a visit. ghost.learned(key) (he did it: never again; no key = all),
+ *        glow: true rings the start of the move in yellow a second after his last touch, on pages that draw no ring
+ *        of their own (glow: false in a plan skips that move: use it when any choice is fine).
+ *        A move with a key shows once a visit; without keys the hand shows at most `max` times.
+ *        ghost.learned(key) (he did it: never again; no key = all),
  *        ghost.again(key), ghost.shown(key) (how often it showed: show the tap first, the drag after),
  *        ghost.poke(), ghost.stop(), ghost.show() (test hook). It waits while a finger is down, the sheet is
  *        open, the timer is ending or resting, or the turn card shows.
+ *      Toybox.idleFor()  ms since his last touch (0 while a finger is down or a card covers the scene), for words a
+ *        page draws itself
  *      var pr = Toybox.press(target, { hit: fn(x, y) -> part | null, parts: fn() -> [{ id, x, y, r }],
  *        any: false, down: fn(part, e, s), dragStart: fn(part, e, s), move: fn(part, e, s), up: fn(part, e, s),
  *        tap: fn(part, x, y, e), slop: 12, tapMs: 350, minHit: px })
@@ -923,7 +929,7 @@
   // No built-in line speaks as "I": the device isn't the one talking.
   // It never takes a touch (pointer-events: none) and never shows while the timer is ending or resting,
   // the sheet is open or a card covers the app. Shared by every page: "toybox-kind-v1" remembers when
-  // the last one showed and when the next may, so it stays special (one every few minutes of play).
+  // the last one showed and when the next may, so it stays special (one every ten minutes or so: the dad, 2026-12-24).
   // Apps call Toybox.kind() when he finishes something; that shows a "You did it!" line only sometimes.
   // Grown-ups control all of it in the home screen's Grown-ups sheet (settings in KIND_SET): on/off, how
   // often, when (while playing, after finishing something, back on the home screen), how long a card
@@ -954,10 +960,9 @@
     "kind-off": [],         // the usual lines switched off (by their text)
     "kind-mine": null       // the grown-up's own lines: [{ t: text, k: "gentle" | "done" | "love" }]
   };
-  var KIND_GAPS = { rare: [8, 12], some: [4, 7], often: [2, 4] };  // minutes of play between automatic ones
+  var KIND_GAPS = { rare: [20, 28], some: [10, 14], often: [5, 7] };  // minutes between two cards, whatever brings them
   var KIND_STAYS = { short: 3200, medium: 4600, long: 7000 };       // ms on screen
   var KIND_MAX = 40, KIND_MINE_MAX = 20;
-  var KIND_SOON = 75000;                   // no two kind cards closer than this
   var kindTouch = 0, kindPlay = 0, kindTimer = null, kindLastLine = "";
   function kset(id) {
     var v = settingGet(id);
@@ -1052,7 +1057,7 @@
   function kind(type) {
     if (!kindReady() || kset("kind-finish") === false) return false;
     var st = kindState(), t = now();
-    if (st.last && t - st.last < KIND_SOON) return false;
+    if (st.last && t - st.last < kindGap()[0]) return false;
     if (Math.random() < 0.5) return false;
     return kindShow(kindPick(type === "love" && kindPick("love") ? "love" : kindMix({ done: 8, gentle: 2 })));
   }
@@ -1080,7 +1085,7 @@
       try { been = !!sessionStorage.getItem("toybox-launch"); } catch (e) { /* ignore */ }
       setTimeout(function () {
         var st = kindState();
-        if (been && kset("kind-home") !== false && kindReady() && (!st.last || now() - st.last > KIND_SOON) && Math.random() < 0.6) {
+        if (been && kset("kind-home") !== false && kindReady() && (!st.last || now() - st.last > kindGap()[0]) && Math.random() < 0.6) {
           kindShow(kindPick(kindMix({ gentle: 4, done: 4, love: 2 })));
         }
       }, 1400);
@@ -1220,7 +1225,7 @@
       each('[data-kd-choice="' + r.getAttribute("data-kd-choice") + '"] [data-v]', function (b) { b.setAttribute("aria-pressed", String(b.getAttribute("data-v") === v)); });
     });
     var g = KIND_GAPS[kset("kind-often")] || KIND_GAPS.some;
-    row.querySelector("#tb-kd-oftenNote").textContent = "About one every " + g[0] + " to " + g[1] + " minutes of play.";
+    row.querySelector("#tb-kd-oftenNote").textContent = "About one every " + g[0] + " to " + g[1] + " minutes at most.";
     each("[data-kd-bool]", function (c) { c.checked = kset(c.getAttribute("data-kd-bool")) !== false; });
     var off = kindOffList(), total = 0, onCount = 0;
     each("[data-kd-line]", function (c) { total++; c.checked = off.indexOf(c.getAttribute("data-kd-line")) < 0; if (c.checked) onCount++; });
@@ -1664,7 +1669,7 @@
     "load tip dump dig scrape spread wrap stack bale mow chop rake send gather pen line sort crank wind pump squeeze flick " +
     "fling aim shoot ring knock sow cover peel slice dice whisk beat knead serve plate set place connect join attach color " +
     "colour print grab carry bounce blow follow hang keep sharpen scrub walk shut hook cook use pat rub tickle pet dunk " +
-    "trace write clean").split(" ");
+    "trace write clean tilt rinse spoon twist finish decorate chip").split(" ");
   var DO_SET = {};
   DO_WORDS.forEach(function (w) { DO_SET[w] = 1; });
   // An instruction if any sentence in the line starts with a doing word ("A big rock is stuck. Tap it!").
@@ -1678,49 +1683,114 @@
     }
     return "info";
   }
-  function watchCoach(el) {
-    if (!el || el.__tbWatch) return;
-    el.__tbWatch = true;
-    var last = null;
-    function apply() {
-      var forced = el.getAttribute("data-coach"), text = el.textContent, kind = forced || coachKind(text);
-      if (text === last) return;
-      last = text;
-      // A short note and back to the instruction he has already seen: it stays away.
-      if (el.__tbSeen && text === el.__tbSeen) { clearTimeout(el.__tbSeenT); el.classList.add("is-seen"); }
-      else coachUnseen(el);
-      el.classList.toggle("is-do", kind === "do");
-      el.classList.toggle("is-info", kind === "info");
-      if (kind === "do") { el.classList.remove("is-new"); void el.offsetWidth; el.classList.add("is-new"); }
+  // When words may show (the dad, 2026-12-24: "too many popups and instructions ... get in the way during active
+  // play"). A new step is wordless: the glow on the scene points at the next part. After GHOST_IDLE without a touch
+  // the ghost hand shows the move; after COACH_PAUSE without a touch the step's words come up in the middle of the
+  // stage, once for each line on one visit. The exceptions:
+  //   - the first instruction on a page shows at once, until his first touch (at least COACH_READ ms) or COACH_STAY;
+  //   - an answer to a press (coach.say, or data-say="1" on a pill the page fills itself, within COACH_ANSWER ms of
+  //     a touch) shows at once, small at the bottom, so no tap is ever dead; "Let go!" does too, because it can't wait;
+  //   - commentary (information that answers no press) shows once a visit, then the picture says it alone.
+  // Pills with data-coach="info" (project banners) are left alone.
+  var COACH_READ = 2000, COACH_STAY = 8000, COACH_PAUSE = 15000, COACH_ANSWER = 1200, GHOST_IDLE = 10000;
+  var coachFirst = true, touchAt = now(), pressAt = 0, fingers = {}, coachEls = [];
+  // Something covers the scene, so no words can be read and a touch is not a touch on the scene.
+  function covered() {
+    if (document.hidden || turning() || sheetOpen() || locked()) return true;
+    var g = document.querySelector(".tb-gate");
+    return !!g && g.getClientRects().length > 0;
+  }
+  // Milliseconds since he last touched the screen; 0 while a finger is down or the scene is covered.
+  function idleFor() {
+    if (Object.keys(fingers).length || covered()) touchAt = now();
+    return now() - touchAt;
+  }
+  function coachNote(el, text, say) {
+    var forced = el.getAttribute("data-coach"), kind = forced || coachKind(text), key = text.trim();
+    clearTimeout(el.__tbSeenT);
+    el.classList.remove("is-new", "is-seen", "is-quiet");
+    var answer = kind === "do" && !forced && (/^let go\b/i.test(key) || (say && !coachFirst && now() - pressAt < COACH_ANSWER));
+    el.classList.toggle("is-do", kind === "do" && !answer);
+    el.classList.toggle("is-info", kind === "info" || answer);
+    if (!key || forced === "info") return;
+    if (answer) { el.__tbWait = null; return; }
+    if (kind === "info") {
+      if (say && now() - pressAt < COACH_ANSWER) return;
+      if (el.__tbTold["i:" + key]) { el.classList.add("is-quiet"); return; }
+      el.__tbTold["i:" + key] = true;
+      if (!say) el.__tbSeenT = setTimeout(function () { el.classList.add("is-quiet"); }, COACH_STAY);
+      return;
     }
-    try { new MutationObserver(apply).observe(el, { childList: true, characterData: true, subtree: true }); } catch (e) { /* old browser */ }
-    apply();
+    // The same step again (after an answer or a note) keeps the pause it already waited.
+    // Words that come with the ghost hand follow the pause that brought the hand.
+    if (!el.__tbWait || el.__tbWait.text !== key) el.__tbWait = { text: key, since: say && idleFor() >= GHOST_IDLE - 500 ? touchAt : now() };
+    el.__tbWait.say = !!say;
+    if (coachFirst) coachUnseen(el); else el.classList.add("is-seen");
+  }
+  function watchCoach(el) {
+    if (!el || el.__tbNote) return;
+    var last = null, lastSay = false;
+    el.__tbTold = {};
+    coachEls.push(el);
+    // again: the same words were said again, so they show again (nothing to do while they are still up).
+    el.__tbNote = function (say, again) {
+      var text = el.textContent;
+      var up = !el.classList.contains("is-seen") && !el.classList.contains("is-quiet");
+      if (text === last && say === lastSay && (!again || up)) return;
+      last = text; lastSay = say;
+      coachNote(el, text, say);
+    };
+    // Pages that fill the pill themselves; Toybox.coach (el.__tbApi) calls __tbNote itself.
+    function changed() { if (!el.__tbApi) el.__tbNote(el.getAttribute("data-say") === "1"); }
+    try { new MutationObserver(changed).observe(el, { childList: true, characterData: true, subtree: true, attributes: true, attributeFilter: ["data-say"] }); } catch (e) { /* old browser */ }
+    changed();
   }
   function watchAllCoaches() { Array.prototype.forEach.call(document.querySelectorAll(".tb-coach"), watchCoach); }
-  // Instructions are not persistent (the dad, 2026-11-15: "the instructions never ever leave and take up a ton of
-  // space"). A new instruction pops up in the middle of the stage; once he touches anything it has been seen and
-  // fades away (is-seen), at the earliest COACH_READ ms after it appeared so a quick tap doesn't whisk it away
-  // unread, and by itself after COACH_STAY ms. The yellow ring on the scene keeps pointing at the next part. It
-  // comes back with the idle ghost hand (he is stuck), and a new instruction line shows again (watchCoach).
-  var COACH_READ = 2000, COACH_STAY = 8000;
   function coachSeen(c) {
     clearTimeout(c.__tbSeenT); c.__tbSeenT = 0;
-    if (!c.classList.contains("is-do")) return;
-    c.classList.add("is-seen"); c.__tbSeen = c.textContent;
+    if (c.classList.contains("is-do")) c.classList.add("is-seen");
   }
+  // Show the instruction in the middle of the stage until his next touch or COACH_STAY.
   function coachUnseen(c) {
-    c.classList.remove("is-seen");
+    c.classList.remove("is-seen", "is-new"); void c.offsetWidth; c.classList.add("is-new");
     c.__tbShownAt = now();
+    if (c.__tbPlace) requestAnimationFrame(c.__tbPlace);
     clearTimeout(c.__tbSeenT);
-    c.__tbSeenT = setTimeout(function () { coachSeen(c); }, COACH_STAY);
+    c.__tbSeenT = setTimeout(function again() {
+      if (covered()) { c.__tbSeenT = setTimeout(again, 1000); return; }   // a card hides it: wait
+      coachSeen(c);
+    }, COACH_STAY);
   }
-  document.addEventListener("pointerdown", function () {
-    Array.prototype.forEach.call(document.querySelectorAll(".tb-coach.is-do:not(.is-seen)"), function (c) {
+  // He has paused: say the waiting step's words, once a visit.
+  function coachPause() {
+    var idle = idleFor();
+    if (idle < COACH_PAUSE) return;
+    coachEls.forEach(function (c) {
+      var w = c.__tbWait;
+      if (!w || c.__tbTold["d:" + w.text] || now() - w.since < COACH_PAUSE || !c.isConnected) return;
+      if (c.classList.contains("is-do") && !c.classList.contains("is-seen") && !c.classList.contains("off")) return;
+      if (!c.classList.contains("off") && !c.hidden && c.textContent.trim() === w.text) coachUnseen(c);
+      else if (w.say && c.__tbRecall) c.__tbRecall(w.text);
+      else return;
+      c.__tbTold["d:" + w.text] = true;
+    });
+  }
+  document.addEventListener("pointerdown", function (e) {
+    if (e.isPrimary) fingers = {};   // a lift the browser never reported must not count as a finger still down
+    fingers[e.pointerId] = 1; touchAt = pressAt = now();
+    if (covered()) return;
+    coachFirst = false;
+    coachEls.forEach(function (c) {
+      if (!c.classList.contains("is-do") || c.classList.contains("is-seen")) return;
       var wait = (c.__tbShownAt || 0) + COACH_READ - now();
       clearTimeout(c.__tbSeenT);
       if (wait <= 0) coachSeen(c); else c.__tbSeenT = setTimeout(function () { coachSeen(c); }, wait);
     });
   }, true);
+  ["pointerup", "pointercancel"].forEach(function (t) {
+    document.addEventListener(t, function (e) { delete fingers[e.pointerId]; touchAt = pressAt = now(); }, true);
+  });
+  setInterval(coachPause, 500);
 
   function coachLine(el) {
     el = elOf(el);
@@ -1728,6 +1798,7 @@
     el.setAttribute("role", "status");
     el.setAttribute("aria-live", "polite");
     el.innerHTML = '<span class="tb-coach-dot" aria-hidden="true"></span><span class="tb-coach-text"></span>';
+    el.__tbApi = true;
     watchCoach(el);
     var txt = el.lastChild, stepText = "", sayText = "", sayUntil = 0, t = 0, shown = null, avoidPt = null, api;
     // A new instruction sits in the middle of the stage. If that would cover the point the page passed to avoid(),
@@ -1741,7 +1812,10 @@
       if (x < r.left - pad || x > r.right + pad || y < cy - r.height / 2 - pad || y > cy + r.height / 2 + pad) return;
       el.style.setProperty("--tb-coach-top", y > cy ? "27%" : "73%");
     }
-    function show() {
+    el.__tbPlace = place;
+    // The pause brings back a passing instruction that never got to show.
+    el.__tbRecall = function (text) { sayText = text; sayUntil = now() + COACH_STAY; show(); coachUnseen(el); };
+    function show(again) {
       clearTimeout(t);
       var saying = now() < sayUntil, line = saying ? sayText : stepText;
       if (saying) t = setTimeout(show, sayUntil - now() + 20);
@@ -1752,19 +1826,19 @@
       if (line !== shown) {
         shown = line;
         txt.textContent = line;
-        el.classList.remove("is-new"); void el.offsetWidth; el.classList.add("is-new");
-        // After the instruction/information sorting, which runs when the text changes.
+        el.__tbNote(saying, true);
+        if (!el.classList.contains("is-seen")) { el.classList.remove("is-new"); void el.offsetWidth; el.classList.add("is-new"); }
         requestAnimationFrame(place);
-      }
+      } else el.__tbNote(saying, again === true);
     }
     api = {
       el: el,
       // A passing line (a hint after a mistake, a cheer), at least 3 s, then back to the step's line.
-      say: function (text, sec) { sayText = String(text || ""); sayUntil = now() + Math.max(3, sec || 3.5) * 1000; show(); },
+      say: function (text, sec) { sayText = String(text || ""); sayUntil = now() + Math.max(3, sec || 3.5) * 1000; show(true); },
       // The sticky line for the current step ("Pour the batter!"), with the step dot. A new line cuts a passing
       // line short; the same line again changes nothing, so pages may call step() on every frame.
       step: function (text) { text = String(text || ""); if (text === stepText) return; stepText = text; sayUntil = 0; show(); },
-      clear: function () { stepText = ""; sayUntil = 0; show(); },
+      clear: function () { stepText = ""; sayUntil = 0; el.__tbWait = null; show(); },
       // A machine is busy and he has nothing to do: drop the step line but let a passing line finish its time.
       busy: function () { stepText = ""; show(); },
       // The point (viewport px) a new instruction must not cover, e.g. the part it names; avoid() with no point clears it.
@@ -1997,7 +2071,7 @@
   // `max` times per visit and never again once learned(key) (he did it himself).
   function ghostHand(o) {
     o = o || {};
-    var plan = o.plan, IDLE = o.idleMs || 4500, MAX = o.max || 3;
+    var plan = o.plan, IDLE = o.idleMs || GHOST_IDLE, MAX = o.max || 3;
     var last = now(), armed = true, run = null, el = null, counts = {}, learnedK = {}, learnedAll = false, down = {};
     var reduce = window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches;
     var carryEl = document.createElement("div");
@@ -2083,10 +2157,28 @@
         carryEl.style.cssText = "position:absolute;left:" + (24 * s - c / 2) + "px;top:" + (18 * s - c / 2) + "px;width:" + c + "px;height:" + c + "px";
       }
       run = { p: p, s: s, t0: now(), dur: p.dur || (p.hold ? 3200 : (p.tap ? 2400 : 3200)) };
-      // He is stuck: the instruction that went away comes back with the hand.
-      Array.prototype.forEach.call(document.querySelectorAll(".tb-coach.is-do.is-seen"), function (c) { c.__tbSeen = null; coachUnseen(c); });
       call(o.onShow, p, true);
       requestAnimationFrame(frame);
+    }
+    // glow: true: a yellow ring marks where the next move starts, a second after his last touch, for pages that
+    // draw no ring of their own. It is the first, wordless hint, so it also shows for moves he has learned.
+    var ring = null;
+    function glow() {
+      var p = null;
+      if (idleFor() >= 1000 && !blocked()) { try { p = plan(); } catch (e) { p = null; } }
+      var at0 = p && p.glow !== false && p.pts && p.pts[0];
+      if (!at0) { if (ring) ring.classList.remove("on"); return; }
+      if (!ring) { ring = document.createElement("div"); ring.className = "tb-glowring"; ring.setAttribute("aria-hidden", "true"); document.body.appendChild(ring); }
+      // On a button the ring goes around the whole button, so its word stays readable.
+      var hit = document.elementFromPoint(at0[0], at0[1]), btn = hit && hit.closest && hit.closest("button"), b = btn && btn.getBoundingClientRect();
+      ring.classList.toggle("is-box", !!b);
+      ring.style.left = (b ? b.left + b.width / 2 : at0[0]) + "px"; ring.style.top = (b ? b.top + b.height / 2 : at0[1]) + "px";
+      ring.style.width = b ? b.width + 12 + "px" : ""; ring.style.height = b ? b.height + 12 + "px" : "";
+      ring.classList.add("on");
+    }
+    if (o.glow && typeof plan === "function") {
+      setInterval(glow, 250);
+      document.addEventListener("pointerdown", function () { if (ring) ring.classList.remove("on"); }, true);
     }
     setInterval(function () {
       if (run || learnedAll || !armed || now() - last < IDLE || typeof plan !== "function") return;
@@ -2097,7 +2189,7 @@
       var key = p.key || "*";
       // The key comes from the plan, so plan() must run first; when its move is used up, wait a whole idle
       // time before asking again instead of calling plan() four times a second.
-      if (learnedK[key] || (counts[key] || 0) >= MAX) { last = now(); return; }
+      if (learnedK[key] || (counts[key] || 0) >= (p.key ? 1 : MAX)) { last = now(); return; }
       armed = false; counts[key] = (counts[key] || 0) + 1;
       show(p);
     }, 250);
@@ -2370,6 +2462,7 @@
     bar: bottomBar,
     coach: coachLine,
     ghost: ghostHand,
+    idleFor: idleFor,
     press: pressHelper,
     palmGuard: palmGuard,
     isPalm: isPalm,

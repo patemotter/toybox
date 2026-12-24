@@ -33,7 +33,7 @@ Do not add Grown-ups sheet, toast, farewell, or rest markup in HTML — `Toybox.
 - **`Toybox.offFirst({ running: () => bool, off: (done) => void })`** — registers a powered machine so leaving via links or **`Toybox.beforeLeave(fn)`** switches it off quietly and navigates immediately. Add `data-tb-noguard` to exempt a link.
 - **`Toybox.makeHold(btn, ms, onDone, onPress)`** — press-and-hold confirmation (swallows trailing click).
 - **`Toybox.toast(msg)`** — shared toast banner (~3 s+).
-- **`Toybox.kind(type?)`** — occasionally shows a Kind Words card on completion (`type: "love"` requests `"Dad loves you!"`).
+- **`Toybox.kind(type?)`** — occasionally shows a Kind Words card on completion, at least 10 minutes after the last card (`type: "love"` requests `"Dad loves you!"`).
 - **`Toybox.turning()`** — `true` while the turn-the-device overlay is shown.
 - **`Toybox.openSheet()` / `closeSheet()` / `sheetOpen()`** — Grown-ups sheet controls (launcher).
 
@@ -41,8 +41,9 @@ Do not add Grown-ups sheet, toast, farewell, or rest markup in HTML — `Toybox.
 All components respect `Toybox.timer.locked()` and include palm guarding.
 - **`Toybox.coach(el)`** — manages `.tb-coach`:
   - `.step(text)` (sticky step line), `.say(text, sec)` (passing line >= 3 s), `.clear()`, `.busy()`, `.avoid(x, y)` (keeps centered pill clear of viewport `(x, y)`), `.text()`.
-  - Auto-marks `is-do` (verb-first per `DO_WORDS`, centered, fades to `is-seen` after touch >= 2 s or 8 s, returns on ghost) vs `is-info` (quiet bottom pill). Override with `data-coach="do"|"info"`.
-- **`Toybox.ghost({ plan, max: 3, idleMs: 4500, ok, onShow })`** — idle ghost hand.
+  - Auto-marks `is-do` (verb-first per `DO_WORDS`; only the first on a page shows at once, centered, and fades to `is-seen` after touch >= 2 s or 8 s; later steps stay hidden until a 15 s pause, once a visit) vs `is-info` (quiet bottom pill; commentary shows once a visit, then `is-quiet`). `say()` within 1.2 s of a touch is an answer: it shows at once, small. Pages that fill the pill themselves set `data-say="1"` for answers. Override with `data-coach="do"|"info"`.
+- **`Toybox.ghost({ plan, max: 3, idleMs: 10000, ok, onShow, glow })`** — idle ghost hand; `glow: true` also rings the start of the next move in yellow 1 s after his last touch (for pages that draw no ring); a move with a `key` shows once a visit.
+- **`Toybox.idleFor()`** — ms since his last touch (0 while a finger is down or a card covers the scene).
   - `plan()` returns `null` or `{ pts: [[x, y], ...], tap|hold, carry: { html, size }, dur, key }`.
   - API: `.learned(key?)`, `.again(key)`, `.shown(key)`, `.poke()`, `.stop()`, `.show()`.
 - **`Toybox.press(target, opts)`** — unified tap-or-drag on drawn parts (multi-touch, palm-filtered, `--tb-key` min hit radius).

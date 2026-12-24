@@ -5652,8 +5652,12 @@
 
   // The "Pull!" / "Push!" sign with its arrow. dir: 1 right, -1 left, 0 both ways, 2 down, 3 up.
   var hintPulse = 0;
+  // It shows for a few seconds after he picks a saw, then only when he has paused, so it never sits over the cut.
+  var signSaw = null, signAt = 0;
   function strokeHint(g, x, y, text, dir, lit, sub) {
     if (endingNow()) return;
+    if (signSaw !== curSaw) { signSaw = curSaw; signAt = Date.now(); }
+    if (Date.now() - signAt > 5000 && Toybox.idleFor() < 15000) return;
     // project mode: the step banner sits at the top, and the coach pill speaks instead while it shows
     if (PJ) { if (PJ.over || pjCoach.text()) return; y += PJ.topPad; }
     var f = Math.round(clamp(Math.min(W, H) * 0.062, 22, 38));
