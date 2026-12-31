@@ -1,232 +1,494 @@
 (function () {
   "use strict";
 
+  // One kid on one trampoline. Free bounce: the kid never stops bouncing; a tap or a pull on the mat is stored and
+  // used on the next landing, so timing never matters, and high bounces become flips. Rhythm: a circle closes in on
+  // the mat and reaches the ring as the kid lands; a tap near that moment counts one more bounce in a row.
+  //
   // Sections:
-  //   1. State and persistence
+  //   1. State
   //   2. Canvas sizing and layout
-  //   3. Interaction and actions
-  //   4. Coach, ghost hand and bottom bar
-  //   5. Render loop
-  //   6. Toybox init and debug hook
+  //   3. The bounce (air, mat going down, mat coming up)
+  //   4. Helping: tap or pull (Free bounce)
+  //   5. Rhythm: the closing circle and the streak
+  //   6. Drawing: garden, trampoline, kid, effects
+  //   7. Coach, ghost hand and mode tabs
+  //   8. Loop, Toybox init and debug hook
 
   const $ = (id) => document.getElementById(id);
-  const cv = $("cv");
-  const ctx = cv.getContext("2d");
-  const stageEl = $("stage");
+  const cv = $("cv"), ctx = cv.getContext("2d"), stageEl = $("stage"), streakEl = $("streak");
+  const INK = "#1D2340";
+  const reduceMotion = !!(window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches);
+  const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+  const lerp = (a, b, t) => a + (b - a) * t;
+  const smooth = (a, b, v) => { const t = clamp((v - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
 
   // =========================================================================
-  // 1. State and persistence
+  // 1. State
   // =========================================================================
-  const STORE_KEY = "trampoline-v1";
-  const COLORS = ["#FF595E", "#FFCA3A", "#8AC926", "#1982C4", "#9B5DE5", "#FF8C42"];
-  const state = {
-    step: 0,
-    colorIndex: 0,
-    pulses: [],
-    ending: false,
-    resting: false
-  };
+  const STORE_KEY = "trampoline-v1";   // sessionStorage: the mode and the streak, kept over a reload only
+  const state = { mode: "free", streak: 0, over: false, ending: false, resting: false };
 
-  function loadState() {
+  function load() {
     if (Toybox.fresh()) return;
     try {
-      const saved = JSON.parse(localStorage.getItem(STORE_KEY) || "null");
-      if (saved && typeof saved === "object") {
-        if (typeof saved.step === "number") state.step = saved.step;
-        if (typeof saved.colorIndex === "number") state.colorIndex = saved.colorIndex % COLORS.length;
-      }
+      const s = JSON.parse(sessionStorage.getItem(STORE_KEY) || "null");
+      if (!s) return;
+      if (s.mode === "rhythm") state.mode = "rhythm";
+      if (s.streak > 0) { state.streak = Math.floor(s.streak); state.over = !!s.over; }
     } catch (e) { /* ignore */ }
   }
-
-  function saveState() {
-    try {
-      localStorage.setItem(STORE_KEY, JSON.stringify({
-        step: state.step,
-        colorIndex: state.colorIndex
-      }));
-    } catch (e) { /* ignore */ }
+  function save() {
+    try { sessionStorage.setItem(STORE_KEY, JSON.stringify({ mode: state.mode, streak: state.streak, over: state.over })); } catch (e) { /* ignore */ }
   }
+  const locked = () => state.ending || state.resting || Toybox.timer.locked();
 
   // =========================================================================
-  // 2. Canvas sizing and layout
+  // 2. Canvas sizing and layout (the scene is in metres, y up from the resting mat)
   // =========================================================================
-  let W = 0, H = 0, DPR = 1;
+  const RX = 1.5, RY = 0.46, FRAME = 1.17;   // mat radii; the frame is this much bigger
+  const GROUND = 0.8, KID = 1.45;
+  let W = 1, H = 1, DPR = 1, S = 100, X0 = 0, Y0 = 0, hMax = 2, bg = null;
 
   function resize() {
-    const rect = stageEl.getBoundingClientRect();
-    W = Math.max(1, Math.round(rect.width));
-    H = Math.max(1, Math.round(rect.height));
+    const r = stageEl.getBoundingClientRect(), oldMax = hMax;
+    W = Math.max(1, Math.round(stageEl.clientWidth || r.width));
+    H = Math.max(1, Math.round(stageEl.clientHeight || r.height));
     DPR = Math.min(window.devicePixelRatio || 1, 2);
-    cv.width = Math.round(W * DPR);
-    cv.height = Math.round(H * DPR);
-    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+    cv.width = Math.round(W * DPR); cv.height = Math.round(H * DPR);
+    S = Math.min(W / 3.9, H / 4.6);
+    X0 = W / 2;
+    Y0 = H - S * (GROUND + 0.62);
+    hMax = clamp(Y0 / S - KID - 0.15, 1, 3.1);
+    if (jump.phase === "air" && jump.h > hMax && oldMax !== hMax) {
+      const p = jump.t / airTime(jump.h);
+      jump.h = hMax; jump.t = p * airTime(hMax);
+    }
+    paintGarden();
   }
+  function toViewport(x, y) { const r = cv.getBoundingClientRect(); return [r.left + x, r.top + y]; }
 
-  function targetPoint() {
-    return { x: W * 0.5, y: H * 0.5, r: Math.min(W, H) * 0.16 };
+  // =========================================================================
+  // 3. The bounce
+  // =========================================================================
+  const G = 5;            // slower than real gravity: a calm pace
+  const REST_H = 0.32;    // the small bounce the kid keeps up alone
+  const jump = { phase: "air", t: 0, h: REST_H, d: 0.2, vin: 0, vout: 0, flips: 0, dir: 1, n: 0 };
+  let stored = 0;         // help waiting for the next landing, 0..1
+  let settled = null;     // called once the kid stands still (the timer's wind-down)
+  const speed = (h) => Math.sqrt(2 * G * h);
+  const airTime = (h) => 2 * speed(h) / G;
+
+  function land() {
+    jump.vin = speed(jump.h);
+    const help = Math.max(stored, holdDepth());
+    jump.d = 0.1 + 0.055 * jump.vin + 0.09 * help;
+    jump.phase = "down"; jump.t = 0;
+    if (state.mode === "rhythm") beat.landed = clock;
   }
-
-  function toViewport(x, y) {
-    const r = cv.getBoundingClientRect();
-    return [r.left + x, r.top + y];
+  function pushOff() {
+    const help = Math.max(stored, holdDepth());
+    let h;
+    if (state.ending || state.resting) h = jump.h * 0.45;
+    else if (state.mode === "rhythm") h = beat.hit ? 1.6 : 1.2;
+    else h = REST_H + (jump.h - REST_H) * 0.8 + help * 1.3;
+    if (state.ending && h < 0.04) {
+      jump.phase = "still"; jump.t = 0; jump.h = 0; jump.d = 0.1;
+      if (settled) { const f = settled; settled = null; f(); }
+      return;
+    }
+    if (help > 0 || (state.mode === "rhythm" && beat.hit)) burst(0.6 + help * 0.6);
+    stored = 0;
+    jump.h = clamp(h, 0.03, hMax);
+    jump.vout = speed(jump.h);
+    jump.phase = "up"; jump.t = 0;
+    // High bounces turn into flips, one way and then the other.
+    if (state.mode === "rhythm") jump.flips = beat.hit && state.streak % 4 === 0 ? 1 : 0;
+    else jump.flips = jump.h >= 2.4 ? 2 : jump.h >= Math.min(1.35, hMax * 0.8) ? 1 : 0;
+    if (state.ending) jump.flips = 0;
+    if (jump.flips) jump.dir = -jump.dir;
+  }
+  function stepJump(dt) {
+    let left = dt, guard = 0;
+    while (left > 0 && guard++ < 8) {
+      const j = jump;
+      if (j.phase === "still") return;
+      const dur = j.phase === "air" ? airTime(j.h) : (Math.PI / 2) * j.d / (j.phase === "down" ? j.vin : j.vout);
+      const use = Math.min(left, dur - j.t);
+      j.t += use; left -= use;
+      if (j.t < dur - 1e-6) return;
+      if (j.phase === "air") land();
+      else if (j.phase === "down") pushOff();
+      else { j.phase = "air"; j.t = 0; j.n++; if (state.mode === "rhythm") startBeat(); }
+    }
+  }
+  // Height of the kid's feet over the resting mat (below 0 = the mat is stretched).
+  function feetY() {
+    const j = jump;
+    if (j.phase === "air") return Math.max(0, speed(j.h) * j.t - G * j.t * j.t / 2);
+    if (j.phase === "down") return -j.d * Math.sin(j.t * j.vin / j.d);
+    if (j.phase === "up") return -j.d * Math.cos(j.t * j.vout / j.d);
+    return -0.1;
   }
 
   // =========================================================================
-  // 3. Interaction and actions
+  // 4. Helping: tap or pull (Free bounce)
   // =========================================================================
-  function locked() {
-    return state.ending || state.resting;
-  }
+  const pulls = {};       // pointerId -> pull 0..1, while a finger is down
+  const wob = { y: 0, v: 0 };   // the mat's own little shake after a touch
+  const fx = [];          // rings that grow from the mat
+  function holdDepth() { let d = 0; for (const k in pulls) d = Math.max(d, pulls[k]); return d; }
+  const pullPx = () => clamp(S * 0.9, 60, 150);
 
-  function doStep(x, y) {
+  function help(amount, x) {
     if (locked()) return;
-    state.step += 1;
-    state.colorIndex = (state.colorIndex + 1) % COLORS.length;
-    const pt = targetPoint();
-    state.pulses.push({
-      x: typeof x === "number" ? x : pt.x,
-      y: typeof y === "number" ? y : pt.y,
-      r: 18,
-      maxR: Math.min(W, H) * 0.36,
-      alpha: 1,
-      color: COLORS[state.colorIndex]
+    stored = clamp(stored + amount, 0, 1);
+    fx.push({ kind: "touch", x: clamp((x - X0) / S, -RX * 0.8, RX * 0.8), t: 0 });
+    ghost.learned(amount > 0.5 ? "pull" : "tap");
+  }
+  function burst(size) { fx.push({ kind: "ring", t: 0, size }); }
+
+  Toybox.press(cv, {
+    any: true,
+    down: (part, e) => {
+      wob.v -= 1.6;
+      if (state.mode === "rhythm") { tapBeat(); return; }
+      pulls[e.pointerId] = 0.12;
+    },
+    move: (part, e, s) => {
+      if (e.pointerId in pulls) pulls[e.pointerId] = clamp(0.12 + s.dy / pullPx(), 0.12, 1);
+    },
+    up: (part, e, s) => {
+      if (!(e.pointerId in pulls)) return;
+      const d = pulls[e.pointerId];
+      delete pulls[e.pointerId];
+      wob.y = Math.min(wob.y, -d * 0.2);
+      if (state.mode === "free") help(Math.max(0.45, d), s.x - cv.getBoundingClientRect().left);
+    }
+  });
+
+  // =========================================================================
+  // 5. Rhythm: the closing circle and the streak
+  // =========================================================================
+  const EARLY = 0.42, LATE = 0.34;   // seconds around the landing in which a tap counts
+  const beat = { on: false, due: 0, from: 0, landed: 0, hit: false, judged: true, hitAt: -9 };
+  let clock = 0, earlyHints = 0;
+
+  function startBeat() {
+    beat.on = true; beat.from = clock; beat.due = clock + airTime(jump.h) - jump.t;
+    // The last landing can still be hit for a moment after take-off (LATE): keep it until then.
+    beat.prev = beat.judged ? null : { due: beat.landed };
+    beat.hit = false; beat.judged = false;
+  }
+  function count() {
+    state.streak = state.over ? 1 : state.streak + 1;
+    state.over = false; beat.hitAt = clock;
+    burst(1); showStreak(); save();
+  }
+  function tapBeat() {
+    if (locked()) return;
+    if (beat.prev && clock - beat.prev.due <= LATE) { beat.prev = null; count(); return; }
+    if (!beat.on || beat.judged) return;
+    if (clock >= beat.due - EARLY) { beat.judged = true; beat.hit = true; count(); return; }
+    // Too soon: nothing is lost, the mat still moves; the words come only for the first few.
+    if (earlyHints < 2 && clock - beat.hitAt > 0.8) { earlyHints++; coach.say("Tap when the circle turns green."); }
+  }
+  function missed() {
+    beat.prev = null;
+    // The number he reached stays up; the next good tap starts a new row.
+    if (state.streak && !state.over) { state.over = true; showStreak(); save(); }
+  }
+  function stepBeat() {
+    if (state.mode !== "rhythm" || state.ending) return;
+    if (beat.prev && clock - beat.prev.due > LATE) missed();
+  }
+  function showStreak() {
+    const on = state.mode === "rhythm" && state.streak > 0;
+    streakEl.hidden = !on;
+    streakEl.textContent = on ? state.streak + " in a row" : "";
+    streakEl.classList.toggle("is-over", state.over);
+  }
+
+  // =========================================================================
+  // 6. Drawing
+  // =========================================================================
+  function ell(c, x, y, rx, ry, fill, stroke, lw) {
+    c.beginPath(); c.ellipse(x, y, Math.max(0, rx), Math.max(0, ry), 0, 0, Math.PI * 2);
+    if (fill) { c.fillStyle = fill; c.fill(); }
+    if (stroke) { c.strokeStyle = stroke; c.lineWidth = lw || 2; c.stroke(); }
+  }
+  function paintGarden() {
+    bg = document.createElement("canvas"); bg.width = cv.width; bg.height = cv.height;
+    const c = bg.getContext("2d"); c.setTransform(DPR, 0, 0, DPR, 0, 0);
+    const horizon = Y0 + S * 0.12;
+    c.fillStyle = "#CDEBFF"; c.fillRect(0, 0, W, H);
+    const cloud = (x, y, s) => {
+      c.fillStyle = "#FFFFFF"; c.beginPath();
+      c.arc(x - s, y, s * 0.6, 0, 7); c.arc(x, y - s * 0.3, s * 0.85, 0, 7); c.arc(x + s, y, s * 0.6, 0, 7);
+      c.rect(x - s, y, s * 2, s * 0.6); c.fill();
+    };
+    cloud(W * 0.2, H * 0.2, S * 0.24); cloud(W * 0.82, H * 0.32, S * 0.2);
+    // Tree
+    const tx = W * 0.09, tr = S * 0.62;
+    c.fillStyle = "#A8683A"; c.strokeStyle = INK; c.lineWidth = 2;
+    c.beginPath(); c.rect(tx - S * 0.09, horizon - S * 1.1, S * 0.18, S * 1.15); c.fill(); c.stroke();
+    ell(c, tx, horizon - S * 1.5, tr, tr * 0.95, "#6CC070", INK, 2);
+    // Fence
+    const fh = S * 0.62, fw = S * 0.24;
+    for (let x = -fw * 0.4; x < W; x += fw * 1.25) {
+      c.beginPath(); c.moveTo(x, horizon + 2); c.lineTo(x, horizon - fh * 0.85); c.lineTo(x + fw / 2, horizon - fh);
+      c.lineTo(x + fw, horizon - fh * 0.85); c.lineTo(x + fw, horizon + 2); c.closePath();
+      c.fillStyle = "#F3DDB8"; c.fill(); c.strokeStyle = "#B08D5B"; c.lineWidth = 1.5; c.stroke();
+    }
+    c.fillStyle = "#93D36B"; c.fillRect(0, horizon, W, H - horizon);
+    ell(c, X0, Y0 + S * (GROUND + 0.02), S * RX * 1.2, S * RY * 0.95, "#74B850");
+  }
+
+  function drawFrameBack(sink, glow) {
+    const fx0 = S * RX * FRAME, fy0 = S * RY * FRAME, leg = S * GROUND;
+    // Legs: two at the back, two at the front.
+    const post = (x, y, len) => {
+      ctx.lineCap = "round";
+      ctx.strokeStyle = INK; ctx.lineWidth = S * 0.1 + 4; ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x, y + len); ctx.stroke();
+      ctx.strokeStyle = "#8FA3BF"; ctx.lineWidth = S * 0.1; ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x, y + len); ctx.stroke();
+    };
+    post(X0 - fx0 * 0.62, Y0 - fy0 * 0.78, leg * 0.95); post(X0 + fx0 * 0.62, Y0 - fy0 * 0.78, leg * 0.95);
+    // Under the mat
+    ell(ctx, X0, Y0, fx0, fy0, "#4E7C3A");
+    post(X0 - fx0 * 0.8, Y0 + fy0 * 0.6, leg * 0.82); post(X0 + fx0 * 0.8, Y0 + fy0 * 0.6, leg * 0.82);
+    // Springs: they stretch as the mat sinks, because its edge is pulled in and down.
+    const inX = S * RX * (1 - sink * 0.13), inY = S * RY * (1 - sink * 0.13), drop = S * sink * 0.1;
+    const N = 30;
+    ctx.lineCap = "butt";
+    for (let i = 0; i < N; i++) {
+      const a = (i + 0.5) / N * Math.PI * 2, ca = Math.cos(a), sa = Math.sin(a);
+      const x1 = X0 + ca * fx0, y1 = Y0 + sa * fy0, x2 = X0 + ca * inX, y2 = Y0 + drop + sa * inY;
+      const L = Math.hypot(x2 - x1, y2 - y1), nx = -(y2 - y1) / (L || 1), ny = (x2 - x1) / (L || 1), w = S * 0.035;
+      ctx.beginPath(); ctx.moveTo(x1, y1);
+      for (let k = 1; k < 8; k++) { const q = k / 8, o = k % 2 ? w : -w; ctx.lineTo(x1 + (x2 - x1) * q + nx * o, y1 + (y2 - y1) * q + ny * o); }
+      ctx.lineTo(x2, y2); ctx.strokeStyle = "#F2F6FB"; ctx.lineWidth = Math.max(1.5, S * 0.018); ctx.stroke();
+    }
+    // The mat, sunk most in the middle: rings from the edge to the centre.
+    const R = 12;
+    for (let i = R; i >= 1; i--) {
+      const r = i / R, dy = drop + S * sink * 0.9 * (1 - r * r);
+      const l = Math.round(lerp(46, 78, r));
+      const col = glow > 0.01
+        ? `rgb(${Math.round(lerp(l, 250, glow * 0.75))},${Math.round(lerp(l + 10, 190, glow * 0.75))},${Math.round(lerp(l + 48, 60, glow * 0.75))})`
+        : `rgb(${l},${l + 10},${l + 48})`;
+      ell(ctx, X0, Y0 + dy, inX * r, inY * r, col, i === R ? INK : null, 2.5);
+    }
+  }
+  function drawFrameFront() {
+    const fx0 = S * RX * FRAME, fy0 = S * RY * FRAME;
+    ell(ctx, X0, Y0, fx0, fy0, null, INK, S * 0.1 + 4);
+    ell(ctx, X0, Y0, fx0, fy0, null, "#2F7DE1", S * 0.1);
+  }
+
+  // Poses: hip over the feet line, then foot (from the hip) and hand (from the shoulder), right side; mirrored.
+  const POSE = {
+    easy: { foot: [0.11, -0.54], hand: [0.3, -0.24] },
+    up: { foot: [0.1, -0.54], hand: [0.27, 0.3] },
+    tuck: { foot: [0.12, -0.24], hand: [0.2, -0.36] }
+  };
+  function limb(x1, y1, x2, y2, len, bend, color, w) {
+    // Two equal pieces of length len: the joint bends outwards.
+    const dx = x2 - x1, dy = y2 - y1, d = Math.max(0.001, Math.hypot(dx, dy));
+    const o = Math.sqrt(Math.max(0, len * len - d * d / 4)) * bend;
+    const jx = (x1 + x2) / 2 - dy / d * o, jy = (y1 + y2) / 2 + dx / d * o;
+    ctx.lineCap = ctx.lineJoin = "round";
+    [[INK, w + 4 / S], [color, w]].forEach(([c, lw]) => {
+      ctx.strokeStyle = c; ctx.lineWidth = lw; ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(jx, jy); ctx.lineTo(x2, y2); ctx.stroke();
     });
-    coach.step("Tap again for the next color.");
-    ghost.poke();
-    saveState();
+    return [jx, jy];
   }
-
-  function resetPlay() {
-    if (locked()) return;
-    state.step = 0;
-    state.colorIndex = 0;
-    state.pulses.length = 0;
-    coach.step("Tap the ring to start.");
-    ghost.poke();
-    saveState();
-  }
-
-  function surprise() {
-    if (locked()) return;
-    const pt = targetPoint();
-    for (let i = 0; i < 3; i++) {
-      state.pulses.push({
-        x: pt.x + (i - 1) * pt.r * 0.8,
-        y: pt.y,
-        r: 14,
-        maxR: Math.min(W, H) * 0.42,
-        alpha: 1,
-        color: COLORS[(state.colorIndex + i) % COLORS.length]
-      });
-    }
-    state.step += 1;
-    state.colorIndex = (state.colorIndex + 2) % COLORS.length;
-    ghost.poke();
-    saveState();
-  }
-
-  cv.addEventListener("pointerdown", (e) => {
-    const r = cv.getBoundingClientRect();
-    doStep(e.clientX - r.left, e.clientY - r.top);
-  });
-
-  // =========================================================================
-  // 4. Coach, ghost hand and bottom bar
-  // =========================================================================
-  const coach = Toybox.coach($("coach"));
-  coach.step("Tap the ring to start.");
-
-  const ghost = Toybox.ghost({
-    max: 3,
-    plan: () => {
-      if (locked()) return null;
-      const pt = targetPoint();
-      return { tap: true, pts: [toViewport(pt.x, pt.y)] };
-    }
-  });
-
-  Toybox.bar($("bottom"), { onNew: resetPlay, onSurprise: surprise });
-
-  // =========================================================================
-  // 5. Render loop
-  // =========================================================================
-  let lastTs = 0;
-
-  function draw(ts) {
-    const dt = Math.min(0.05, lastTs ? (ts - lastTs) / 1000 : 0.016);
-    lastTs = ts;
-
-    ctx.clearRect(0, 0, W, H);
-    const pt = targetPoint();
-
-    // Soft target disc
+  function drawKid(y) {
+    const j = jump, air = j.phase === "air", T = airTime(j.h), p = air ? j.t / T : 0;
+    const vy = air ? speed(j.h) - G * j.t : 0;
+    const wUp = air ? smooth(0.02, 0.2, p) * (1 - smooth(0.65, 0.96, p)) * clamp(j.h / 0.9, 0.25, 1) : 0;
+    const wTuck = air && j.flips ? smooth(0.1, 0.28, p) * (1 - smooth(0.72, 0.9, p)) : 0;
+    const mix = (k, i) => lerp(lerp(POSE.easy[k][i], POSE.up[k][i], wUp), POSE.tuck[k][i], wTuck);
+    let hip = 0.55;
+    const foot = [mix("foot", 0), mix("foot", 1)], hand = [mix("hand", 0), mix("hand", 1)];
+    if (!air) { hip = 0.55 - clamp(-y / 0.55, 0, 1) * 0.17; foot[1] = -hip + 0.01; foot[0] = 0.14; hand[0] = 0.33; }
+    const rot = air && j.flips ? j.dir * j.flips * Math.PI * 2 * smooth(0.12, 0.88, p) : 0;
+    const lw = 2 / S;
     ctx.save();
-    ctx.fillStyle = COLORS[state.colorIndex];
-    ctx.strokeStyle = "#1D2340";
-    ctx.lineWidth = 4;
-    ctx.beginPath();
-    ctx.arc(pt.x, pt.y, pt.r, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-
-    // Gentle inviting ring
-    const wave = 1 + Math.sin(ts * 0.004) * 0.06;
-    ctx.strokeStyle = "#FFC93C";
-    ctx.lineWidth = 5;
-    ctx.beginPath();
-    ctx.arc(pt.x, pt.y, pt.r * 1.18 * wave, 0, Math.PI * 2);
-    ctx.stroke();
+    ctx.translate(X0, Y0 - (y + hip) * S); ctx.scale(S, -S);
+    ctx.translate(0, 0.2 * wTuck); ctx.rotate(rot); ctx.translate(0, -0.2 * wTuck);
+    const SKIN = "#D9A074", SHIRT = "#FF7A3D", SHORTS = "#2F6FD6";
+    [-1, 1].forEach((s) => {
+      limb(s * 0.09, 0, s * foot[0], foot[1], 0.285, s, SKIN, 0.11);
+      ctx.save(); ctx.translate(s * (foot[0] + 0.02), foot[1] + 0.015);
+      ell(ctx, 0, 0, 0.09, 0.055, "#FFFFFF", INK, lw); ctx.restore();
+    });
+    // Shorts and shirt
+    ctx.lineWidth = lw; ctx.strokeStyle = INK; ctx.lineJoin = "round";
+    ctx.beginPath(); ctx.moveTo(-0.16, 0.12); ctx.lineTo(0.16, 0.12); ctx.lineTo(0.18, -0.1); ctx.lineTo(0.02, -0.1); ctx.lineTo(0, -0.03);
+    ctx.lineTo(-0.02, -0.1); ctx.lineTo(-0.18, -0.1); ctx.closePath(); ctx.fillStyle = SHORTS; ctx.fill(); ctx.stroke();
+    [-1, 1].forEach((s) => {
+      const hx = s * (0.15 + hand[0]), hy = 0.4 + hand[1];
+      limb(s * 0.15, 0.4, hx, hy, 0.2, s * (hand[1] > 0 ? -1 : 1), SKIN, 0.085);
+      ell(ctx, hx, hy, 0.055, 0.055, SKIN, INK, lw);
+    });
+    ctx.beginPath(); ctx.moveTo(-0.15, 0.08); ctx.lineTo(-0.17, 0.4); ctx.quadraticCurveTo(-0.15, 0.48, -0.06, 0.48);
+    ctx.lineTo(0.06, 0.48); ctx.quadraticCurveTo(0.15, 0.48, 0.17, 0.4); ctx.lineTo(0.15, 0.08); ctx.closePath();
+    ctx.fillStyle = SHIRT; ctx.fill(); ctx.strokeStyle = INK; ctx.lineWidth = lw; ctx.stroke();
+    // Head: the hair lifts a little while the kid comes down.
+    const hy = 0.66, lift = clamp(-vy / 5, -0.4, 1) * 0.06;
+    ell(ctx, -0.205, hy, 0.04, 0.05, SKIN, INK, lw); ell(ctx, 0.205, hy, 0.04, 0.05, SKIN, INK, lw);
+    ell(ctx, 0, hy, 0.205, 0.2, SKIN, INK, lw);
+    ctx.beginPath(); ctx.moveTo(-0.205, hy + 0.03);
+    ctx.bezierCurveTo(-0.24, hy + 0.27 + lift, 0.24, hy + 0.27 + lift, 0.205, hy + 0.03);
+    ctx.quadraticCurveTo(0.12, hy + 0.12, 0.02, hy + 0.09); ctx.quadraticCurveTo(-0.1, hy + 0.13, -0.205, hy + 0.03);
+    ctx.closePath(); ctx.fillStyle = "#5B3A26"; ctx.fill(); ctx.stroke();
+    ell(ctx, -0.075, hy - 0.005, 0.02, 0.028, INK); ell(ctx, 0.075, hy - 0.005, 0.02, 0.028, INK);
+    ctx.beginPath(); ctx.arc(0, hy - 0.045, 0.075, Math.PI * 1.1, Math.PI * 1.9); ctx.closePath();
+    ctx.fillStyle = "#FFFFFF"; ctx.fill(); ctx.lineWidth = lw; ctx.stroke();
     ctx.restore();
+  }
 
-    // Expanding touch ripples
-    for (let i = state.pulses.length - 1; i >= 0; i--) {
-      const p = state.pulses[i];
-      p.r += (p.maxR - p.r) * Math.min(1, dt * 4.5);
-      p.alpha -= dt * 1.2;
-      if (p.alpha <= 0.02) {
-        state.pulses.splice(i, 1);
-        continue;
+  function drawRhythm() {
+    if (state.mode !== "rhythm" || state.ending || state.resting) return;
+    const cx = X0, cy = Y0, target = S * 0.62;
+    const good = clock - beat.hitAt < 0.45;
+    const near = beat.on && !beat.judged && clock >= beat.due - EARLY;
+    ell(ctx, cx, cy, target, target, good ? "rgba(60,190,90,0.45)" : near ? "rgba(60,190,90,0.22)" : "rgba(255,255,255,0.14)", INK, 9);
+    ell(ctx, cx, cy, target, target, null, good || near ? "#3CC864" : "#FFFFFF", 5);
+    if (beat.on && !beat.judged && jump.phase === "air") {
+      const k = clamp((beat.due - clock) / Math.max(0.1, beat.due - beat.from), 0, 1);
+      const r = target + S * 0.78 * k;
+      ell(ctx, cx, cy, r, r, null, INK, 11); ell(ctx, cx, cy, r, r, null, near ? "#3CC864" : "#FFC93C", 7);
+    }
+  }
+  function drawFx(dt) {
+    for (let i = fx.length - 1; i >= 0; i--) {
+      const f = fx[i]; f.t += dt / (f.kind === "ring" ? 0.9 : 0.5);
+      if (f.t >= 1) { fx.splice(i, 1); continue; }
+      ctx.save(); ctx.globalAlpha = 1 - f.t;
+      const e = 1 - (1 - f.t) * (1 - f.t);
+      if (f.kind === "touch") ell(ctx, X0 + f.x * S, Y0, S * (0.1 + 0.4 * e), S * (0.1 + 0.4 * e) * 0.32, null, "#FFE27A", 6);
+      else {
+        const k = 1.2 + 0.45 * f.size * e;
+        ell(ctx, X0, Y0, S * RX * k, S * RY * k, null, "#FFC93C", 6);
+        if (!reduceMotion) for (let q = 0; q < 12; q++) {
+          const a = q / 12 * Math.PI * 2;
+          ell(ctx, X0 + Math.cos(a) * S * RX * (k + 0.05), Y0 + Math.sin(a) * S * RY * (k + 0.1) - S * 0.5 * f.size * Math.sin(Math.PI * f.t),
+            S * 0.045, S * 0.045, ["#FF595E", "#FFC93C", "#3CC864", "#2F7DE1"][q % 4], INK, 1.5);
+        }
       }
-      ctx.save();
-      ctx.globalAlpha = p.alpha;
-      ctx.strokeStyle = p.color;
-      ctx.lineWidth = 6;
-      ctx.beginPath();
-      ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
-      ctx.stroke();
       ctx.restore();
     }
-
-    requestAnimationFrame(draw);
+  }
+  let helped = 0;
+  function draw(dt) {
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+    ctx.drawImage(bg, 0, 0, W, H);
+    const y = feetY(), pull = holdDepth();
+    const sink = Math.max(-y, pull * 0.42, -wob.y);
+    const glow = Math.max(stored, pull);
+    drawFrameBack(clamp(sink, -0.08, 0.6), glow);
+    if (y > 0) { const k = clamp(1 - y / 4, 0.3, 1); ctx.globalAlpha = 0.3 * k; ell(ctx, X0, Y0 + sink * S * 0.9, S * 0.34 * k, S * 0.1 * k, "#000000"); ctx.globalAlpha = 1; }
+    drawFrameFront();
+    // The yellow ring: "this is the part", until he has helped a few times.
+    if (state.mode === "free" && helped < 3 && !locked() && !stored && !pull) {
+      const w = 0.5 + 0.5 * Math.sin(clock * 2.6);
+      ctx.globalAlpha = 0.55 + 0.4 * w;
+      ell(ctx, X0, Y0, S * RX * (FRAME + 0.09 + 0.04 * w), S * RY * (FRAME + 0.17 + 0.08 * w), null, "#FFC93C", 6);
+      ctx.globalAlpha = 1;
+    }
+    drawKid(y);
+    drawRhythm();
+    drawFx(dt);
   }
 
   // =========================================================================
-  // 6. Toybox init and debug hook
+  // 7. Coach, ghost hand and mode tabs
   // =========================================================================
-  loadState();
+  const coach = Toybox.coach($("coach"));
+  const ghost = Toybox.ghost({
+    max: 3,
+    ok: () => state.mode === "free" && !locked(),
+    plan: () => {
+      const a = toViewport(X0, Y0);
+      if (!ghost.shown("tap")) return { tap: true, pts: [a], key: "tap" };
+      return { pts: [a, [a[0], a[1] + pullPx()]], key: "pull" };
+    }
+  });
+  function sayStep() {
+    coach.step(state.mode === "rhythm" ? "Tap when the circle closes." : "Push the mat down to help the kid jump higher.");
+  }
+  function setMode(m) {
+    if (locked() || m === state.mode) return;
+    state.mode = m; state.streak = 0; state.over = false; stored = 0;
+    for (const k in pulls) delete pulls[k];
+    beat.on = false; beat.judged = true; beat.hit = false; beat.prev = null;
+    showStreak(); sayStep(); ghost.poke(); save();
+  }
+  const PIC = {
+    free: '<svg viewBox="0 0 40 40"><ellipse cx="20" cy="30" rx="16" ry="5" fill="#4E5A8E" stroke="#1D2340" stroke-width="2"/><path d="M20 22V6M13 12l7-7 7 7" fill="none" stroke="#1D2340" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+    rhythm: '<svg viewBox="0 0 40 40"><circle cx="20" cy="20" r="16" fill="none" stroke="#1D2340" stroke-width="3"/><circle cx="20" cy="20" r="8" fill="#3CC864" stroke="#1D2340" stroke-width="2"/></svg>'
+  };
+
+  // =========================================================================
+  // 8. Loop, Toybox init and debug hook
+  // =========================================================================
+  load();
   resize();
+  if (window.ResizeObserver) new ResizeObserver(resize).observe(stageEl);
   window.addEventListener("resize", resize);
-  document.addEventListener("visibilitychange", () => { if (document.hidden) saveState(); });
-  window.addEventListener("pagehide", saveState);
+  Toybox.jobs($("jobs"), {
+    jobs: [{ id: "free", name: "Free bounce", pic: PIC.free }, { id: "rhythm", name: "Rhythm", pic: PIC.rhythm }],
+    value: state.mode, onPick: setMode
+  });
+  showStreak();
+  coach.avoid(...toViewport(X0, Y0 - S * 1.1));   // keep the words off the kid
+  sayStep();
+
+  function tick(dt) {
+    clock += dt;
+    const before = stored;
+    stepJump(dt); stepBeat();
+    if (before && !stored) helped++;
+    wob.v += (-wob.y * 260 - wob.v * 9) * dt; wob.y += wob.v * dt;
+  }
+  let last = 0;
+  function frame(ts) {
+    const dt = Math.min(0.05, last ? (ts - last) / 1000 : 0.016); last = ts;
+    if (!state.resting) tick(dt);
+    draw(dt);
+    requestAnimationFrame(frame);
+  }
 
   Toybox.init({
     app: "trampoline",
     badge: $("tbadge"),
-    timerIntro: "When time is up, play pauses until next time.",
-    restLine: "Trampoline" + " is resting.",
+    timerIntro: "When time is up, the kid slows down and stands still.",
+    restLine: "The trampoline is resting.",
     restLine2: "It will be right here next time.",
-    onEnding: (done) => { state.ending = true; done(); },
-    onRest: () => { state.resting = true; },
-    onWake: () => { state.ending = false; state.resting = false; }
+    restArt: () => '<svg class="rest-art" viewBox="0 0 200 200" aria-hidden="true"><rect width="200" height="200" fill="#2B3A67"/>' +
+      '<circle cx="148" cy="46" r="20" fill="#FFF3C4"/><rect y="150" width="200" height="50" fill="#3F6B45"/>' +
+      '<path d="M46 122v44M154 122v44" stroke="#1D2340" stroke-width="12" stroke-linecap="round"/><path d="M46 122v44M154 122v44" stroke="#8FA3BF" stroke-width="7" stroke-linecap="round"/>' +
+      '<ellipse cx="100" cy="118" rx="76" ry="24" fill="#4E5A8E" stroke="#1D2340" stroke-width="13"/><ellipse cx="100" cy="118" rx="76" ry="24" fill="none" stroke="#2F7DE1" stroke-width="8"/></svg>',
+    endingMaxMs: 15000,
+    onEnding: (done) => {
+      state.ending = true; stored = 0; for (const k in pulls) delete pulls[k];
+      if (jump.phase === "still") done(); else settled = done;
+    },
+    onRest: () => { state.ending = true; state.resting = true; },
+    onWake: () => {
+      state.ending = false; state.resting = false; settled = null;
+      if (jump.phase === "still") { jump.phase = "up"; jump.t = 0; jump.h = REST_H; jump.vout = speed(REST_H); jump.d = 0.1; }
+    }
   });
 
   if (/[?&]debug\b/.test(location.search)) {
     window.__toybox = {
-      state: () => ({ step: state.step, color: COLORS[state.colorIndex], coach: coach.text() }),
-      next: () => { doStep(); return window.__toybox.state(); },
-      reset: () => { resetPlay(); return window.__toybox.state(); }
+      state: () => ({ mode: state.mode, streak: state.streak, over: state.over, bounces: jump.n, h: jump.h, hMax, flips: jump.flips,
+        phase: jump.phase, y: feetY(), stored, dueIn: beat.on && !beat.judged ? beat.due - clock : null }),
+      next: () => { if (state.mode === "free") help(0.45, X0); else tapBeat(); return window.__toybox.state(); },
+      mode: (m) => { setMode(m); return window.__toybox.state(); }
     };
   }
-
-  requestAnimationFrame(draw);
+  requestAnimationFrame(frame);
 })();

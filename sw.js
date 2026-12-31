@@ -403,7 +403,17 @@ const CORE = [
   "./laundry/icons/icon-180.png",
   "./laundry/icons/icon-192.png",
   "./laundry/icons/icon-512.png",
-  "./laundry/icons/icon-maskable-512.png"
+  "./laundry/icons/icon-maskable-512.png",
+
+  // trampoline
+  "./trampoline/",
+  "./trampoline/index.html",
+  "./trampoline/index.js",
+  "./trampoline/manifest.webmanifest",
+  "./trampoline/icons/icon-180.png",
+  "./trampoline/icons/icon-192.png",
+  "./trampoline/icons/icon-512.png",
+  "./trampoline/icons/icon-maskable-512.png"
 ];
 
 self.addEventListener("install", (event) => {

@@ -65,7 +65,7 @@ Never violate these without explicit approval from the dad:
 Show a number only when it has a **real, obvious benefit** — he reads, counts, compares, matches, or aims with it (DOM and canvas/SVG). Otherwise show the effect visually or use words (`Slow`/`Medium`/`Fast`, `Shallow`/`Deep`).
 - **Passes:** Measuring readings, Math Grid, letter/number tracing, Wrenches sizes (bolt head + button), Gear Box tooth counts, Espresso scale (`18.0 g` beans, `~36 g` in `~28 s`), child-chosen/watched counts (Kaleidoscope `"How many"`, Spin Shop spokes, Peg Drop bins + Total, Jigsaw piece count).
 - **Doesn't pass:** Decorative specs/readouts (RPM, TPI, depth/speed readouts, sizes in tool subtitles), numbered step badges, `"+1"` pop-ups, scores.
-- **Counters:** Almost none. Kept only for finite job progress (Shadow Board, Jigsaw, Workshop project), board counts part of the job (Hammer & Screws, Drill Press, Wrenches), quantities on screen now (Marble Run, Train Builder), and Bubbles. No tallies of how many times something was done; no counter on a new app unless asked.
+- **Counters:** Almost none. Kept only for finite job progress (Shadow Board, Jigsaw, Workshop project), board counts part of the job (Hammer & Screws, Drill Press, Wrenches), quantities on screen now (Marble Run, Train Builder), Bubbles, and Trampoline's Rhythm `"in a row"` count (the dad asked, 2026-12-31). No tallies of how many times something was done; no counter on a new app unless asked.
 - **No number persists across launches:** Reset counts on `Toybox.fresh()` (reload keeps them). Saved step progress (Workshop project) is not a number and stays.
 
 ### Pace
