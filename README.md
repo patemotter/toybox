@@ -37,7 +37,7 @@ A collection of small kids' apps that work offline. Each app is a self-contained
 | Ice Cream Shop: customers order cones, sundaes and milkshakes (some say "anything you like"); start a cone, cup, sundae dish or steel cup, scoop the flavors, mix and pour a milkshake, add toppings and hand it over; tap the ice cream maker to churn a new tub; script in `index.js` | [`ice-cream/`](ice-cream/) |
 | Christmas: Christmas: decorate a tree, build a snowman, pick and wrap presents and help open them, fold and cut paper snowflakes, and bake and decorate sugar and gingerbread cookies. | [`christmas/`](christmas/) |
 | Laundry: Laundry: front washer, agitator and impeller washers, front and top dryers; soap, dial, Start, watch through the window or see inside; clean the lint screen before drying. | [`laundry/`](laundry/) |
-| Trampoline: one kid on one trampoline; tap or pull the mat for higher bounces and tricks, or tap in time with a closing circle and count bounces in a row. | [`trampoline/`](trampoline/) |
+| Trampoline: one kid on one trampoline; tap or pull the mat for higher bounces, press a trick button, or tap in time with a closing circle and count bounces in a row. | [`trampoline/`](trampoline/) |
 
 Archived (kept in [`archive/`](archive/), no tile on the home screen, not saved for offline): [`fish-tank/`](archive/fish-tank/), [`color-mixing/`](archive/color-mixing/).
 

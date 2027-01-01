@@ -2,7 +2,8 @@
   "use strict";
 
   // One kid on one trampoline. Free bounce: the kid never stops bouncing; a tap or a pull on the mat is stored and
-  // used on the next landing, so timing never matters, and high bounces become tricks. Rhythm: a circle closes in on
+  // used on the next landing, so timing never matters. A trick button makes the kid jump high enough on the next landing
+  // and do that trick. Rhythm: a circle closes in on
   // the mat and reaches the ring as the kid lands; a tap near that moment counts one more bounce in a row.
   //
   // Sections:
@@ -12,11 +13,11 @@
   //   4. Helping: tap or pull (Free bounce)
   //   5. Rhythm: the closing circle and the streak
   //   6. Drawing: garden, trampoline, kid, effects
-  //   7. Coach, ghost hand and mode tabs
+  //   7. Coach, ghost hand, trick buttons and mode tabs
   //   8. Loop, Toybox init and debug hook
 
   const $ = (id) => document.getElementById(id);
-  const cv = $("cv"), ctx = cv.getContext("2d"), stageEl = $("stage"), streakEl = $("streak");
+  const cv = $("cv"), ctx = cv.getContext("2d"), stageEl = $("stage"), streakEl = $("streak"), tricksEl = $("tricks");
   const INK = "#1D2340";
   const reduceMotion = !!(window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches);
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -48,7 +49,7 @@
   // =========================================================================
   const RX = 1.5, RY = 0.46, FRAME = 1.17;   // mat radii; the frame is this much bigger
   const GROUND = 0.8, KID = 1.45;
-  let W = 1, H = 1, DPR = 1, S = 100, X0 = 0, Y0 = 0, hMax = 2, bg = null;
+  let W = 1, H = 1, DPR = 1, S = 100, X0 = 0, Y0 = 0, hMax = 2, bg = null, stripH = 0;
 
   function resize() {
     const r = stageEl.getBoundingClientRect(), oldMax = hMax;
@@ -56,9 +57,12 @@
     H = Math.max(1, Math.round(stageEl.clientHeight || r.height));
     DPR = Math.min(window.devicePixelRatio || 1, 2);
     cv.width = Math.round(W * DPR); cv.height = Math.round(H * DPR);
-    S = Math.min(W / 3.9, H / 4.6);
+    // Upright, the trick buttons lie on the grass under the trampoline: keep that strip free in both modes.
+    const strip = matchMedia("(orientation: landscape)").matches ? 0 : tricksEl.offsetHeight || stripH;
+    stripH = strip;
+    S = Math.min(W / 3.9, (H - strip) / 4.6);
     X0 = W / 2;
-    Y0 = H - S * (GROUND + 0.62);
+    Y0 = H - strip - S * (GROUND + (strip ? 0.4 : 0.62));
     hMax = clamp(Y0 / S - KID - 0.15, 1, 3.1);
     if (jump.phase === "air" && jump.h > hMax && oldMax !== hMax) {
       const p = jump.t / airTime(jump.h);
@@ -75,10 +79,9 @@
   const REST_H = 0.32;    // the small bounce the kid keeps up alone
   const jump = { phase: "air", t: 0, h: REST_H, d: 0.2, vin: 0, vout: 0, trick: null, flips: 0, dir: 1, n: 0 };
   let stored = 0;         // help waiting for the next landing, 0..1
-  // Tricks take turns, always in this order, so only one trick in four is a flip.
-  const TRICKS = ["star", "flip", "toes", "spin"];
-  const PLAIN = 1;        // plain bounces between two tricks (Free bounce)
-  let plain = PLAIN;      // plain bounces since the last trick
+  const TRICKS = ["star", "flip", "toes", "spin"];   // Rhythm gives them in this order
+  const QUEUE = 3;        // tricks that can wait for a landing (Free bounce)
+  const queue = [];       // pressed trick buttons, one for each coming landing
   let nextTrick = 0;
   let settled = null;     // called once the kid stands still (the timer's wind-down)
   const speed = (h) => Math.sqrt(2 * G * h);
@@ -97,23 +100,24 @@
     if (state.ending || state.resting) h = jump.h * 0.45;
     else if (state.mode === "rhythm") h = beat.hit ? 1.6 : 1.2;
     else h = REST_H + (jump.h - REST_H) * 0.8 + help * 1.3;
+    const picked = !state.ending && state.mode === "free" && queue.length ? queue.shift() : null;
+    // A trick button always brings enough height for its trick.
+    if (picked) { h = Math.max(h, picked === "flip" ? 1.9 : 1.6); showQueue(); }
     if (state.ending && h < 0.04) {
       jump.phase = "still"; jump.t = 0; jump.h = 0; jump.d = 0.1;
       if (settled) { const f = settled; settled = null; f(); }
       return;
     }
-    if (help > 0 || (state.mode === "rhythm" && beat.hit)) burst(0.6 + help * 0.6);
+    if (help > 0 || picked || (state.mode === "rhythm" && beat.hit)) burst(0.6 + help * 0.6);
     stored = 0;
     jump.h = clamp(h, 0.03, hMax);
     jump.vout = speed(jump.h);
     jump.phase = "up"; jump.t = 0;
-    // A high bounce he helped with becomes the next trick, then a plain one follows. In Rhythm: every fourth in a row.
-    const name = TRICKS[nextTrick % TRICKS.length];
-    const high = jump.h >= (name === "flip" ? Math.min(1.35, hMax * 0.8) : 0.85);
-    const go = !state.ending && (state.mode === "rhythm" ? beat.hit && state.streak % 4 === 0 : help > 0 && plain >= PLAIN && high);
-    jump.trick = go ? name : null;
+    // Free bounce: the trick he picked, else a plain bounce. Rhythm: every fourth in a row earns the next trick.
+    const earned = state.mode === "rhythm" && !state.ending && beat.hit && state.streak % 4 === 0;
+    jump.trick = earned ? TRICKS[nextTrick++ % TRICKS.length] : picked;
     jump.flips = jump.trick === "flip" ? (jump.h >= 2.4 ? 2 : 1) : 0;
-    if (go) { nextTrick++; plain = 0; if (name === "flip" || name === "spin") jump.dir = -jump.dir; } else plain++;
+    if (jump.trick) jump.dir = -jump.dir;
   }
   function stepJump(dt) {
     let left = dt, guard = 0;
@@ -152,6 +156,16 @@
     stored = clamp(stored + amount, 0, 1);
     fx.push({ kind: "touch", x: clamp((x - X0) / S, -RX * 0.8, RX * 0.8), t: 0 });
     ghost.learned(amount > 0.5 ? "pull" : "tap");
+  }
+  function pickTrick(id) {
+    if (locked() || state.mode !== "free") return;
+    if (queue.length >= QUEUE) queue[QUEUE - 1] = id; else queue.push(id);
+    wob.v -= 1.6;
+    showQueue(); ghost.poke();
+  }
+  // A waiting trick's button stays yellow until the kid takes off for it.
+  function showQueue() {
+    TRICKS.forEach((id) => { const b = tiles.button(id); if (b) b.classList.toggle("is-next", queue.includes(id)); });
   }
   function burst(size) { fx.push({ kind: "ring", t: 0, size }); }
 
@@ -401,7 +415,7 @@
     ctx.drawImage(bg, 0, 0, W, H);
     const y = feetY(), pull = holdDepth();
     const sink = Math.max(-y, pull * 0.42, -wob.y);
-    const glow = Math.max(stored, pull);
+    const glow = Math.max(stored, pull, queue.length ? 0.7 : 0);
     drawFrameBack(clamp(sink, -0.08, 0.6), glow);
     if (y > 0) { const k = clamp(1 - y / 4, 0.3, 1); ctx.globalAlpha = 0.3 * k; ell(ctx, X0, Y0 + sink * S * 0.9, S * 0.34 * k, S * 0.1 * k, "#000000"); ctx.globalAlpha = 1; }
     drawFrameFront();
@@ -433,9 +447,21 @@
   function sayStep() {
     coach.step(state.mode === "rhythm" ? "Tap when the circle closes." : "Push the mat down to help the kid jump higher.");
   }
+  const TRICK_PIC = {
+    star: '<svg viewBox="0 0 48 48"><g fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="M20 20L8 10M28 20L40 10M21 30L10 43M27 30L38 43" stroke="#1D2340" stroke-width="8"/><path d="M20 20L8 10M28 20L40 10M21 30L10 43M27 30L38 43" stroke="#D9A074" stroke-width="4"/></g><path d="M19 18h10l1 13H18z" fill="#FF7A3D" stroke="#1D2340" stroke-width="2"/><circle cx="24" cy="11" r="7" fill="#D9A074" stroke="#1D2340" stroke-width="2"/><path d="M17 11c0-10 14-10 14 0-5-3-9-3-14 0z" fill="#5B3A26" stroke="#1D2340" stroke-width="2"/></svg>',
+    flip: '<svg viewBox="0 0 48 48"><g transform="rotate(150 24 24) translate(6 6) scale(.75)"><g fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="M20 20L13 30M28 20L35 30M21 30L12 34L20 41M27 30L36 34L28 41" stroke="#1D2340" stroke-width="8"/><path d="M20 20L13 30M28 20L35 30M21 30L12 34L20 41M27 30L36 34L28 41" stroke="#D9A074" stroke-width="4"/></g><path d="M19 18h10l1 13H18z" fill="#FF7A3D" stroke="#1D2340" stroke-width="2"/><circle cx="24" cy="11" r="7" fill="#D9A074" stroke="#1D2340" stroke-width="2"/><path d="M17 11c0-10 14-10 14 0-5-3-9-3-14 0z" fill="#5B3A26" stroke="#1D2340" stroke-width="2"/></g><path d="M5 30A20 20 0 0 1 24 4M19 1l6 3-4 6" fill="none" stroke="#2F7DE1" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+    toes: '<svg viewBox="0 0 48 48"><g fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="M20 20L9 27M28 20L39 27M21 30L5 32M27 30L43 32" stroke="#1D2340" stroke-width="8"/><path d="M20 20L9 27M28 20L39 27M21 30L5 32M27 30L43 32" stroke="#D9A074" stroke-width="4"/></g><path d="M19 18h10l1 13H18z" fill="#FF7A3D" stroke="#1D2340" stroke-width="2"/><circle cx="24" cy="11" r="7" fill="#D9A074" stroke="#1D2340" stroke-width="2"/><path d="M17 11c0-10 14-10 14 0-5-3-9-3-14 0z" fill="#5B3A26" stroke="#1D2340" stroke-width="2"/></svg>',
+    spin: '<svg viewBox="0 0 48 48"><g fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="M20 20L16 29M28 20L32 29M22 31V43M26 31V43" stroke="#1D2340" stroke-width="8"/><path d="M20 20L16 29M28 20L32 29M22 31V43M26 31V43" stroke="#D9A074" stroke-width="4"/></g><path d="M19 18h10l1 13H18z" fill="#FF7A3D" stroke="#1D2340" stroke-width="2"/><circle cx="24" cy="11" r="7" fill="#D9A074" stroke="#1D2340" stroke-width="2"/><path d="M17 11c0-10 14-10 14 0-5-3-9-3-14 0z" fill="#5B3A26" stroke="#1D2340" stroke-width="2"/><path d="M7 24c0 9 8 12 14 12M41 24c0-5-3-8-7-9" fill="none" stroke="#2F7DE1" stroke-width="3.5" stroke-linecap="round"/><path d="M19 31l6 5-6 5" fill="none" stroke="#2F7DE1" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/></svg>'
+  };
+  const TRICK_NAME = { star: "Star jump", flip: "Flip", toes: "Toe touch", spin: "Spin" };
+  const tiles = Toybox.tiles(tricksEl, {
+    kind: "action", onPick: pickTrick,
+    items: TRICKS.map((id) => ({ id, name: TRICK_NAME[id], pic: TRICK_PIC[id] }))
+  });
   function setMode(m) {
     if (locked() || m === state.mode) return;
     state.mode = m; state.streak = 0; state.over = false; stored = 0;
+    queue.length = 0; showQueue(); tricksEl.hidden = m !== "free";
     for (const k in pulls) delete pulls[k];
     beat.on = false; beat.judged = true; beat.hit = false; beat.prev = null;
     showStreak(); sayStep(); ghost.poke(); save();
@@ -449,7 +475,8 @@
   // 8. Loop, Toybox init and debug hook
   // =========================================================================
   load();
-  resize();
+  resize();          // with the buttons in place, so their strip is measured in Rhythm too
+  tricksEl.hidden = state.mode !== "free";
   if (window.ResizeObserver) new ResizeObserver(resize).observe(stageEl);
   window.addEventListener("resize", resize);
   Toybox.jobs($("jobs"), {
@@ -487,7 +514,7 @@
       '<ellipse cx="100" cy="118" rx="76" ry="24" fill="#4E5A8E" stroke="#1D2340" stroke-width="13"/><ellipse cx="100" cy="118" rx="76" ry="24" fill="none" stroke="#2F7DE1" stroke-width="8"/></svg>',
     endingMaxMs: 15000,
     onEnding: (done) => {
-      state.ending = true; stored = 0; for (const k in pulls) delete pulls[k];
+      state.ending = true; stored = 0; queue.length = 0; showQueue(); for (const k in pulls) delete pulls[k];
       if (jump.phase === "still") done(); else settled = done;
     },
     onRest: () => { state.ending = true; state.resting = true; },
@@ -499,7 +526,7 @@
 
   if (/[?&]debug\b/.test(location.search)) {
     window.__toybox = {
-      state: () => ({ mode: state.mode, streak: state.streak, over: state.over, bounces: jump.n, h: jump.h, hMax, flips: jump.flips, trick: jump.trick, air: jump.phase === "air" ? jump.t / airTime(jump.h) : null,
+      state: () => ({ mode: state.mode, streak: state.streak, over: state.over, bounces: jump.n, h: jump.h, hMax, flips: jump.flips, trick: jump.trick, queue: queue.slice(), y0: Y0, scale: S, air: jump.phase === "air" ? jump.t / airTime(jump.h) : null,
         phase: jump.phase, y: feetY(), stored, dueIn: beat.on && !beat.judged ? beat.due - clock : null }),
       next: () => { if (state.mode === "free") help(0.45, X0); else tapBeat(); return window.__toybox.state(); },
       mode: (m) => { setMode(m); return window.__toybox.state(); }
