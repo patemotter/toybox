@@ -2,7 +2,7 @@
   "use strict";
 
   // One kid on one trampoline. Free bounce: the kid never stops bouncing; a tap or a pull on the mat is stored and
-  // used on the next landing, so timing never matters, and high bounces become flips. Rhythm: a circle closes in on
+  // used on the next landing, so timing never matters, and high bounces become tricks. Rhythm: a circle closes in on
   // the mat and reaches the ring as the kid lands; a tap near that moment counts one more bounce in a row.
   //
   // Sections:
@@ -73,10 +73,13 @@
   // =========================================================================
   const G = 5;            // slower than real gravity: a calm pace
   const REST_H = 0.32;    // the small bounce the kid keeps up alone
-  const jump = { phase: "air", t: 0, h: REST_H, d: 0.2, vin: 0, vout: 0, flips: 0, dir: 1, n: 0 };
+  const jump = { phase: "air", t: 0, h: REST_H, d: 0.2, vin: 0, vout: 0, trick: null, flips: 0, dir: 1, n: 0 };
   let stored = 0;         // help waiting for the next landing, 0..1
-  const PLAIN = 3;        // plain bounces between two flips (Free bounce)
-  let plain = PLAIN;      // plain bounces since the last flip
+  // Tricks take turns, always in this order, so only one trick in four is a flip.
+  const TRICKS = ["star", "flip", "toes", "spin"];
+  const PLAIN = 1;        // plain bounces between two tricks (Free bounce)
+  let plain = PLAIN;      // plain bounces since the last trick
+  let nextTrick = 0;
   let settled = null;     // called once the kid stands still (the timer's wind-down)
   const speed = (h) => Math.sqrt(2 * G * h);
   const airTime = (h) => 2 * speed(h) / G;
@@ -104,11 +107,13 @@
     jump.h = clamp(h, 0.03, hMax);
     jump.vout = speed(jump.h);
     jump.phase = "up"; jump.t = 0;
-    // Mostly plain bounces. A high bounce he helped with becomes a flip, then at least PLAIN plain ones follow.
-    if (state.mode === "rhythm") jump.flips = beat.hit && state.streak % 4 === 0 ? 1 : 0;
-    else jump.flips = help > 0 && plain >= PLAIN && jump.h >= Math.min(1.35, hMax * 0.8) ? (jump.h >= 2.4 ? 2 : 1) : 0;
-    if (state.ending) jump.flips = 0;
-    if (jump.flips) { jump.dir = -jump.dir; plain = 0; } else plain++;
+    // A high bounce he helped with becomes the next trick, then a plain one follows. In Rhythm: every fourth in a row.
+    const name = TRICKS[nextTrick % TRICKS.length];
+    const high = jump.h >= (name === "flip" ? Math.min(1.35, hMax * 0.8) : 0.85);
+    const go = !state.ending && (state.mode === "rhythm" ? beat.hit && state.streak % 4 === 0 : help > 0 && plain >= PLAIN && high);
+    jump.trick = go ? name : null;
+    jump.flips = jump.trick === "flip" ? (jump.h >= 2.4 ? 2 : 1) : 0;
+    if (go) { nextTrick++; plain = 0; if (name === "flip" || name === "spin") jump.dir = -jump.dir; } else plain++;
   }
   function stepJump(dt) {
     let left = dt, guard = 0;
@@ -291,7 +296,10 @@
   const POSE = {
     easy: { foot: [0.11, -0.54], hand: [0.3, -0.24] },
     up: { foot: [0.1, -0.54], hand: [0.27, 0.3] },
-    tuck: { foot: [0.12, -0.24], hand: [0.2, -0.36] }
+    tuck: { foot: [0.12, -0.24], hand: [0.2, -0.36] },
+    star: { foot: [0.4, -0.4], hand: [0.31, 0.24] },
+    toes: { foot: [0.52, -0.06], hand: [0.35, -0.2] },
+    spin: { foot: [0.07, -0.55], hand: [0.05, -0.3] }
   };
   function limb(x1, y1, x2, y2, len, bend, color, w) {
     // Two equal pieces of length len: the joint bends outwards.
@@ -308,16 +316,20 @@
     const j = jump, air = j.phase === "air", T = airTime(j.h), p = air ? j.t / T : 0;
     const vy = air ? speed(j.h) - G * j.t : 0;
     const wUp = air ? smooth(0.02, 0.2, p) * (1 - smooth(0.65, 0.96, p)) * clamp(j.h / 0.9, 0.25, 1) : 0;
-    const wTuck = air && j.flips ? smooth(0.1, 0.28, p) * (1 - smooth(0.72, 0.9, p)) : 0;
-    const mix = (k, i) => lerp(lerp(POSE.easy[k][i], POSE.up[k][i], wUp), POSE.tuck[k][i], wTuck);
+    const wTrick = air && j.trick ? smooth(0.1, 0.3, p) * (1 - smooth(0.7, 0.9, p)) : 0;
+    const wTuck = j.flips ? wTrick : 0, pose = POSE[j.trick && j.trick !== "flip" ? j.trick : "tuck"];
+    const mix = (k, i) => lerp(lerp(POSE.easy[k][i], POSE.up[k][i], wUp), pose[k][i], wTrick);
     let hip = 0.55;
     const foot = [mix("foot", 0), mix("foot", 1)], hand = [mix("hand", 0), mix("hand", 1)];
     if (!air) { hip = 0.55 - clamp(-y / 0.55, 0, 1) * 0.17; foot[1] = -hip + 0.01; foot[0] = 0.14; hand[0] = 0.33; }
     const rot = air && j.flips ? j.dir * j.flips * Math.PI * 2 * smooth(0.12, 0.88, p) : 0;
+    // A spin turns the kid once around, standing up: narrow from the side, and the back of the head halfway.
+    const turn = air && j.trick === "spin" ? Math.cos(j.dir * Math.PI * 2 * smooth(0.15, 0.85, p)) : 1, back = turn < 0;
     const lw = 2 / S;
     ctx.save();
     ctx.translate(X0, Y0 - (y + hip) * S); ctx.scale(S, -S);
     ctx.translate(0, 0.2 * wTuck); ctx.rotate(rot); ctx.translate(0, -0.2 * wTuck);
+    ctx.scale((back ? -1 : 1) * Math.max(0.35, Math.abs(turn)), 1);
     const SKIN = "#D9A074", SHIRT = "#FF7A3D", SHORTS = "#2F6FD6";
     [-1, 1].forEach((s) => {
       limb(s * 0.09, 0, s * foot[0], foot[1], 0.285, s, SKIN, 0.11);
@@ -340,6 +352,7 @@
     const hy = 0.66, lift = clamp(-vy / 5, -0.4, 1) * 0.06;
     ell(ctx, -0.205, hy, 0.04, 0.05, SKIN, INK, lw); ell(ctx, 0.205, hy, 0.04, 0.05, SKIN, INK, lw);
     ell(ctx, 0, hy, 0.205, 0.2, SKIN, INK, lw);
+    if (back) { ell(ctx, 0, hy + 0.01, 0.205, 0.2, "#5B3A26", INK, lw); ctx.restore(); return; }
     ctx.beginPath(); ctx.moveTo(-0.205, hy + 0.03);
     ctx.bezierCurveTo(-0.24, hy + 0.27 + lift, 0.24, hy + 0.27 + lift, 0.205, hy + 0.03);
     ctx.quadraticCurveTo(0.12, hy + 0.12, 0.02, hy + 0.09); ctx.quadraticCurveTo(-0.1, hy + 0.13, -0.205, hy + 0.03);
@@ -486,7 +499,7 @@
 
   if (/[?&]debug\b/.test(location.search)) {
     window.__toybox = {
-      state: () => ({ mode: state.mode, streak: state.streak, over: state.over, bounces: jump.n, h: jump.h, hMax, flips: jump.flips,
+      state: () => ({ mode: state.mode, streak: state.streak, over: state.over, bounces: jump.n, h: jump.h, hMax, flips: jump.flips, trick: jump.trick, air: jump.phase === "air" ? jump.t / airTime(jump.h) : null,
         phase: jump.phase, y: feetY(), stored, dueIn: beat.on && !beat.judged ? beat.due - clock : null }),
       next: () => { if (state.mode === "free") help(0.45, X0); else tapBeat(); return window.__toybox.state(); },
       mode: (m) => { setMode(m); return window.__toybox.state(); }
