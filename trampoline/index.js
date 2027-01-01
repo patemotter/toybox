@@ -30,8 +30,8 @@
   const STORE_KEY = "trampoline-v1";   // sessionStorage: the mode and the streak, kept over a reload only
   const state = { mode: "free", streak: 0, over: false, ending: false, resting: false };
 
-  // A random kid for each visit: the same one the whole visit (reloads too), and never the same skin and hair style
-  // as last time.
+  // A random kid for each visit: the same one the whole visit (reloads too), and never the same skin, hair style,
+  // shirt color, legs or pattern as last time.
   const KID_KEY = "trampoline-kid-v1";   // localStorage: the last kid, only to bring a different one next time
   const LOOKS = [                         // skin, with hair colors that go with it
     ["#FBD9BD", ["#E8B84A", "#B5532A", "#6B432B", "#2E2430"]],
@@ -43,16 +43,21 @@
   ];
   const HAIR = ["short", "buzz", "afro", "long", "ponytail", "buns", "braids"];
   const SHIRTS = ["#FF7A3D", "#FFC93C", "#3CB371", "#E5527A", "#8E63D9", "#38B6C9"];
-  const SHORTS = ["#2F6FD6", "#3D4673", "#C43D4B", "#2E8B6A"];
+  const BOTTOMS = ["#2F6FD6", "#3D4673", "#C43D4B", "#2E8B6A", "#7A5BC2", "#B98A4E"];
+  const SOCKS = ["#FFFFFF", "#FFC93C", "#FF8FB0", "#7FD4F0", "#9BE08A"];
+  const SLEEVES = ["short", "long"], LEGS = ["shorts", "pants", "skirt"], PATTERNS = ["plain", "stripes", "star", "dots"];
   let kid = null;
   const any = (list) => list[Math.floor(Math.random() * list.length)];
-  const kidOk = (k) => !!k && typeof k === "object" && HAIR.includes(k.hair) && ["skin", "hairColor", "shirt", "shorts"].every((n) => /^#[0-9A-F]{6}$/i.test(k[n]));
+  const kidOk = (k) => !!k && typeof k === "object" && HAIR.includes(k.hair) && SLEEVES.includes(k.sleeves) && LEGS.includes(k.legs) && PATTERNS.includes(k.pattern) &&
+    ["skin", "hairColor", "shirt", "bottom", "socks"].every((n) => /^#[0-9A-F]{6}$/i.test(k[n]));
   function newKid() {
     let old = null;
     try { old = JSON.parse(localStorage.getItem(KID_KEY) || "null"); } catch (e) { /* ignore */ }
     const look = any(LOOKS.filter((l) => !old || l[0] !== old.skin));
-    kid = { skin: look[0], hairColor: any(look[1]), hair: any(HAIR.filter((h) => !old || h !== old.hair)),
-      shirt: any(SHIRTS), shorts: any(SHORTS), glasses: Math.random() < 0.25 };
+    const other = (list, key) => any(list.filter((v) => !old || v !== old[key]));
+    kid = { skin: look[0], hairColor: any(look[1]), hair: other(HAIR, "hair"),
+      shirt: other(SHIRTS, "shirt"), sleeves: any(SLEEVES), pattern: other(PATTERNS, "pattern"),
+      legs: other(LEGS, "legs"), bottom: other(BOTTOMS, "bottom"), socks: any(SOCKS), glasses: Math.random() < 0.25 };
     try { localStorage.setItem(KID_KEY, JSON.stringify(kid)); } catch (e) { /* ignore */ }
   }
 
@@ -342,7 +347,8 @@
     toes: { foot: [0.52, -0.06], hand: [0.35, -0.2] },
     spin: { foot: [0.07, -0.55], hand: [0.05, -0.3] }
   };
-  function limb(x1, y1, x2, y2, len, bend, color, w) {
+  // sleeve: the color of a short sleeve or trouser leg over the first part of the limb (optional).
+  function limb(x1, y1, x2, y2, len, bend, color, w, sleeve) {
     // Two equal pieces of length len: the joint bends outwards.
     const dx = x2 - x1, dy = y2 - y1, d = Math.max(0.001, Math.hypot(dx, dy));
     const o = Math.sqrt(Math.max(0, len * len - d * d / 4)) * bend;
@@ -351,7 +357,24 @@
     [[INK, w + 4 / S], [color, w]].forEach(([c, lw]) => {
       ctx.strokeStyle = c; ctx.lineWidth = lw; ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(jx, jy); ctx.lineTo(x2, y2); ctx.stroke();
     });
-    return [jx, jy];
+    if (sleeve) [[INK, w + 0.03 + 4 / S], [sleeve, w + 0.03]].forEach(([c, lw]) => {
+      ctx.strokeStyle = c; ctx.lineWidth = lw; ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(lerp(x1, jx, 0.55), lerp(y1, jy, 0.55)); ctx.stroke();
+    });
+  }
+  // Painted inside the shirt's own outline, which is the current path and stays current for the ink line.
+  function shirtPattern(back) {
+    const light = "rgba(255,255,255,0.85)";
+    if (kid.pattern === "plain" || (back && kid.pattern === "star")) return;
+    const outline = new Path2D("M-0.15 0.08L-0.17 0.4Q-0.15 0.48 -0.06 0.48L0.06 0.48Q0.15 0.48 0.17 0.4L0.15 0.08Z");
+    ctx.save(); ctx.clip(outline); ctx.fillStyle = light;
+    if (kid.pattern === "stripes") [0.13, 0.24, 0.35].forEach((y) => ctx.fillRect(-0.2, y, 0.4, 0.045));
+    else {
+      const shape = new Path2D();
+      if (kid.pattern === "dots") [[-0.08, 0.16], [0.08, 0.16], [0, 0.26], [-0.1, 0.35], [0.1, 0.35]].forEach(([x, y]) => { shape.moveTo(x + 0.028, y); shape.arc(x, y, 0.028, 0, Math.PI * 2); });
+      else for (let i = 0; i < 10; i++) { const a = Math.PI / 2 + i * Math.PI / 5, q = i % 2 ? 0.042 : 0.1; shape.lineTo(Math.cos(a) * q, 0.27 + Math.sin(a) * q); }
+      ctx.fill(shape);
+    }
+    ctx.restore();
   }
   // Long hair: down to the shoulders on both sides (front), or one sheet over the back. It lifts as the kid falls.
   function hairDown(hy, lift, color, inner) {
@@ -389,24 +412,30 @@
     ctx.translate(X0, Y0 - (y + hip) * S); ctx.scale(S, -S);
     ctx.translate(0, 0.2 * wTuck); ctx.rotate(rot); ctx.translate(0, -0.2 * wTuck);
     ctx.scale((back ? -1 : 1) * Math.max(0.35, Math.abs(turn)), 1);
-    const SKIN = kid.skin, SHIRT = kid.shirt, SHORTS = kid.shorts, HAIRC = kid.hairColor;
+    const SKIN = kid.skin, SHIRT = kid.shirt, BOTTOM = kid.bottom, HAIRC = kid.hairColor;
     [-1, 1].forEach((s) => {
-      limb(s * 0.09, 0, s * foot[0], foot[1], 0.285, s, SKIN, 0.11);
+      limb(s * 0.09, 0, s * foot[0], foot[1], 0.285, s, kid.legs === "pants" ? BOTTOM : SKIN, kid.legs === "pants" ? 0.125 : 0.11, kid.legs === "shorts" ? BOTTOM : null);
       ctx.save(); ctx.translate(s * (foot[0] + 0.02), foot[1] + 0.015);
-      ell(ctx, 0, 0, 0.09, 0.055, "#FFFFFF", INK, lw); ctx.restore();
+      ell(ctx, 0, 0, 0.09, 0.055, kid.socks, INK, lw); ctx.restore();
     });
-    // Shorts and shirt
+    // Shorts, pants or skirt, then the shirt
     ctx.lineWidth = lw; ctx.strokeStyle = INK; ctx.lineJoin = "round";
-    ctx.beginPath(); ctx.moveTo(-0.16, 0.12); ctx.lineTo(0.16, 0.12); ctx.lineTo(0.18, -0.1); ctx.lineTo(0.02, -0.1); ctx.lineTo(0, -0.03);
-    ctx.lineTo(-0.02, -0.1); ctx.lineTo(-0.18, -0.1); ctx.closePath(); ctx.fillStyle = SHORTS; ctx.fill(); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(-0.16, 0.12); ctx.lineTo(0.16, 0.12);
+    if (kid.legs === "skirt") {
+      // The skirt opens a little as the kid comes down.
+      const open = 0.25 + clamp(-vy / 5, 0, 1) * 0.07;
+      ctx.lineTo(open, -0.17); ctx.quadraticCurveTo(0, -0.24, -open, -0.17);
+    } else { ctx.lineTo(0.18, -0.1); ctx.lineTo(0.02, -0.1); ctx.lineTo(0, -0.03); ctx.lineTo(-0.02, -0.1); ctx.lineTo(-0.18, -0.1); }
+    ctx.closePath(); ctx.fillStyle = BOTTOM; ctx.fill(); ctx.stroke();
     [-1, 1].forEach((s) => {
       const hx = s * (0.15 + hand[0]), hy = 0.4 + hand[1];
-      limb(s * 0.15, 0.4, hx, hy, 0.2, s * (hand[1] > 0 ? -1 : 1), SKIN, 0.085);
+      limb(s * 0.15, 0.4, hx, hy, 0.2, s * (hand[1] > 0 ? -1 : 1), kid.sleeves === "long" ? SHIRT : SKIN, kid.sleeves === "long" ? 0.1 : 0.085, kid.sleeves === "short" ? SHIRT : null);
       ell(ctx, hx, hy, 0.055, 0.055, SKIN, INK, lw);
     });
     ctx.beginPath(); ctx.moveTo(-0.15, 0.08); ctx.lineTo(-0.17, 0.4); ctx.quadraticCurveTo(-0.15, 0.48, -0.06, 0.48);
     ctx.lineTo(0.06, 0.48); ctx.quadraticCurveTo(0.15, 0.48, 0.17, 0.4); ctx.lineTo(0.15, 0.08); ctx.closePath();
-    ctx.fillStyle = SHIRT; ctx.fill(); ctx.strokeStyle = INK; ctx.lineWidth = lw; ctx.stroke();
+    ctx.fillStyle = SHIRT; ctx.fill(); shirtPattern(back);
+    ctx.strokeStyle = INK; ctx.lineWidth = lw; ctx.stroke();
     // Head: the hair lifts a little while the kid comes down.
     const hy = 0.66, lift = clamp(-vy / 5, -0.4, 1) * 0.06;
     ctx.lineWidth = lw; ctx.strokeStyle = INK;
