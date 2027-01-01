@@ -75,6 +75,8 @@
   const REST_H = 0.32;    // the small bounce the kid keeps up alone
   const jump = { phase: "air", t: 0, h: REST_H, d: 0.2, vin: 0, vout: 0, flips: 0, dir: 1, n: 0 };
   let stored = 0;         // help waiting for the next landing, 0..1
+  const PLAIN = 3;        // plain bounces between two flips (Free bounce)
+  let plain = PLAIN;      // plain bounces since the last flip
   let settled = null;     // called once the kid stands still (the timer's wind-down)
   const speed = (h) => Math.sqrt(2 * G * h);
   const airTime = (h) => 2 * speed(h) / G;
@@ -102,11 +104,11 @@
     jump.h = clamp(h, 0.03, hMax);
     jump.vout = speed(jump.h);
     jump.phase = "up"; jump.t = 0;
-    // High bounces turn into flips, one way and then the other.
+    // Mostly plain bounces. A high bounce he helped with becomes a flip, then at least PLAIN plain ones follow.
     if (state.mode === "rhythm") jump.flips = beat.hit && state.streak % 4 === 0 ? 1 : 0;
-    else jump.flips = jump.h >= 2.4 ? 2 : jump.h >= Math.min(1.35, hMax * 0.8) ? 1 : 0;
+    else jump.flips = help > 0 && plain >= PLAIN && jump.h >= Math.min(1.35, hMax * 0.8) ? (jump.h >= 2.4 ? 2 : 1) : 0;
     if (state.ending) jump.flips = 0;
-    if (jump.flips) jump.dir = -jump.dir;
+    if (jump.flips) { jump.dir = -jump.dir; plain = 0; } else plain++;
   }
   function stepJump(dt) {
     let left = dt, guard = 0;
