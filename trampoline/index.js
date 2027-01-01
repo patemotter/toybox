@@ -30,17 +30,44 @@
   const STORE_KEY = "trampoline-v1";   // sessionStorage: the mode and the streak, kept over a reload only
   const state = { mode: "free", streak: 0, over: false, ending: false, resting: false };
 
+  // A random kid for each visit: the same one the whole visit (reloads too), and never the same skin and hair style
+  // as last time.
+  const KID_KEY = "trampoline-kid-v1";   // localStorage: the last kid, only to bring a different one next time
+  const LOOKS = [                         // skin, with hair colors that go with it
+    ["#FBD9BD", ["#E8B84A", "#B5532A", "#6B432B", "#2E2430"]],
+    ["#EDBE94", ["#5B3A26", "#2E2430", "#B5532A"]],
+    ["#D9A074", ["#5B3A26", "#2E2430"]],
+    ["#B87A4E", ["#2E2430", "#4A2C1E"]],
+    ["#94593A", ["#2E2430", "#4A2C1E"]],
+    ["#74452E", ["#241C26", "#3A241C"]]
+  ];
+  const HAIR = ["short", "buzz", "afro", "long", "ponytail", "buns", "braids"];
+  const SHIRTS = ["#FF7A3D", "#FFC93C", "#3CB371", "#E5527A", "#8E63D9", "#38B6C9"];
+  const SHORTS = ["#2F6FD6", "#3D4673", "#C43D4B", "#2E8B6A"];
+  let kid = null;
+  const any = (list) => list[Math.floor(Math.random() * list.length)];
+  const kidOk = (k) => !!k && typeof k === "object" && HAIR.includes(k.hair) && ["skin", "hairColor", "shirt", "shorts"].every((n) => /^#[0-9A-F]{6}$/i.test(k[n]));
+  function newKid() {
+    let old = null;
+    try { old = JSON.parse(localStorage.getItem(KID_KEY) || "null"); } catch (e) { /* ignore */ }
+    const look = any(LOOKS.filter((l) => !old || l[0] !== old.skin));
+    kid = { skin: look[0], hairColor: any(look[1]), hair: any(HAIR.filter((h) => !old || h !== old.hair)),
+      shirt: any(SHIRTS), shorts: any(SHORTS), glasses: Math.random() < 0.25 };
+    try { localStorage.setItem(KID_KEY, JSON.stringify(kid)); } catch (e) { /* ignore */ }
+  }
+
   function load() {
     if (Toybox.fresh()) return;
     try {
       const s = JSON.parse(sessionStorage.getItem(STORE_KEY) || "null");
       if (!s) return;
+      if (kidOk(s.kid)) kid = s.kid;
       if (s.mode === "rhythm") state.mode = "rhythm";
       if (s.streak > 0) { state.streak = Math.floor(s.streak); state.over = !!s.over; }
     } catch (e) { /* ignore */ }
   }
   function save() {
-    try { sessionStorage.setItem(STORE_KEY, JSON.stringify({ mode: state.mode, streak: state.streak, over: state.over })); } catch (e) { /* ignore */ }
+    try { sessionStorage.setItem(STORE_KEY, JSON.stringify({ mode: state.mode, streak: state.streak, over: state.over, kid })); } catch (e) { /* ignore */ }
   }
   const locked = () => state.ending || state.resting || Toybox.timer.locked();
 
@@ -326,6 +353,24 @@
     });
     return [jx, jy];
   }
+  // Long hair: down to the shoulders on both sides (front), or one sheet over the back. It lifts as the kid falls.
+  function hairDown(hy, lift, color, inner) {
+    const low = hy - 0.33 + lift * 2.5, out = 0.24 + Math.max(0, lift) * 1.2;
+    const lock = (pts) => { ctx.beginPath(); pts(); ctx.closePath(); ctx.fillStyle = color; ctx.fill(); ctx.stroke(); };
+    if (inner) lock(() => { ctx.moveTo(-0.205, hy + 0.05); ctx.quadraticCurveTo(-out - 0.02, hy - 0.1, -out, low); ctx.quadraticCurveTo(0, low - 0.05, out, low); ctx.quadraticCurveTo(out + 0.02, hy - 0.1, 0.205, hy + 0.05); });
+    else [-1, 1].forEach((s) => lock(() => { ctx.moveTo(s * 0.17, hy + 0.12); ctx.quadraticCurveTo(s * 0.27, hy, s * out, low); ctx.quadraticCurveTo(s * (out - 0.07), low - 0.04, s * (out - 0.12), low + 0.02); ctx.lineTo(s * 0.13, hy - 0.1); }));
+  }
+  // The part of the hair behind the head.
+  function hairBehind(hy, lift, color, lw, back) {
+    if (kid.hair === "afro") ell(ctx, 0, hy + 0.07 + lift * 0.5, 0.3, 0.27, color, INK, lw);
+    else if (kid.hair === "long" && !back) hairDown(hy, lift, color, 0);
+    else if (kid.hair === "buns") [-1, 1].forEach((s) => ell(ctx, s * 0.17, hy + 0.2 + lift, 0.085, 0.085, color, INK, lw));
+    else if (kid.hair === "ponytail" && !back) ell(ctx, 0.2, hy + 0.1 + lift * 2, 0.11, 0.075, color, INK, lw);
+    else if (kid.hair === "braids") [-1, 1].forEach((s) => {
+      for (let i = 0; i < 4; i++) ell(ctx, s * (0.215 + i * (0.01 + Math.max(0, lift) * 0.5)), hy - 0.06 - i * (0.075 - lift * 0.6), 0.045, 0.05, color, INK, lw);
+      ell(ctx, s * (0.25 + Math.max(0, lift) * 2), hy - 0.35 + lift * 2.4, 0.03, 0.03, kid.shirt, INK, lw);
+    });
+  }
   function drawKid(y) {
     const j = jump, air = j.phase === "air", T = airTime(j.h), p = air ? j.t / T : 0;
     const vy = air ? speed(j.h) - G * j.t : 0;
@@ -344,7 +389,7 @@
     ctx.translate(X0, Y0 - (y + hip) * S); ctx.scale(S, -S);
     ctx.translate(0, 0.2 * wTuck); ctx.rotate(rot); ctx.translate(0, -0.2 * wTuck);
     ctx.scale((back ? -1 : 1) * Math.max(0.35, Math.abs(turn)), 1);
-    const SKIN = "#D9A074", SHIRT = "#FF7A3D", SHORTS = "#2F6FD6";
+    const SKIN = kid.skin, SHIRT = kid.shirt, SHORTS = kid.shorts, HAIRC = kid.hairColor;
     [-1, 1].forEach((s) => {
       limb(s * 0.09, 0, s * foot[0], foot[1], 0.285, s, SKIN, 0.11);
       ctx.save(); ctx.translate(s * (foot[0] + 0.02), foot[1] + 0.015);
@@ -364,14 +409,31 @@
     ctx.fillStyle = SHIRT; ctx.fill(); ctx.strokeStyle = INK; ctx.lineWidth = lw; ctx.stroke();
     // Head: the hair lifts a little while the kid comes down.
     const hy = 0.66, lift = clamp(-vy / 5, -0.4, 1) * 0.06;
+    ctx.lineWidth = lw; ctx.strokeStyle = INK;
+    hairBehind(hy, lift, HAIRC, lw, back);
     ell(ctx, -0.205, hy, 0.04, 0.05, SKIN, INK, lw); ell(ctx, 0.205, hy, 0.04, 0.05, SKIN, INK, lw);
     ell(ctx, 0, hy, 0.205, 0.2, SKIN, INK, lw);
-    if (back) { ell(ctx, 0, hy + 0.01, 0.205, 0.2, "#5B3A26", INK, lw); ctx.restore(); return; }
+    if (back) {
+      ell(ctx, 0, hy + 0.01, 0.205, 0.2, HAIRC, INK, lw);
+      if (kid.hair === "long") hairDown(hy, lift, HAIRC, 0.2);
+      if (kid.hair === "ponytail") ell(ctx, 0, hy - 0.1 + lift * 2, 0.07, 0.2, HAIRC, INK, lw);
+      ctx.restore(); return;
+    }
+    // The hair on the forehead
+    const rise = kid.hair === "buzz" ? 0.235 : 0.27 + lift;
     ctx.beginPath(); ctx.moveTo(-0.205, hy + 0.03);
-    ctx.bezierCurveTo(-0.24, hy + 0.27 + lift, 0.24, hy + 0.27 + lift, 0.205, hy + 0.03);
-    ctx.quadraticCurveTo(0.12, hy + 0.12, 0.02, hy + 0.09); ctx.quadraticCurveTo(-0.1, hy + 0.13, -0.205, hy + 0.03);
-    ctx.closePath(); ctx.fillStyle = "#5B3A26"; ctx.fill(); ctx.stroke();
+    ctx.bezierCurveTo(-0.24, hy + rise, 0.24, hy + rise, 0.205, hy + 0.03);
+    if (kid.hair === "buzz") ctx.bezierCurveTo(0.17, hy + 0.17, -0.17, hy + 0.17, -0.205, hy + 0.03);
+    else if (kid.hair === "short" || kid.hair === "ponytail") { ctx.quadraticCurveTo(0.12, hy + 0.12, 0.02, hy + 0.09); ctx.quadraticCurveTo(-0.1, hy + 0.13, -0.205, hy + 0.03); }
+    else { ctx.quadraticCurveTo(0.14, hy + 0.1, 0, hy + 0.14); ctx.quadraticCurveTo(-0.14, hy + 0.1, -0.205, hy + 0.03); }
+    ctx.closePath(); ctx.fillStyle = HAIRC; ctx.fill(); ctx.stroke();
     ell(ctx, -0.075, hy - 0.005, 0.02, 0.028, INK); ell(ctx, 0.075, hy - 0.005, 0.02, 0.028, INK);
+    ell(ctx, -0.069, hy + 0.005, 0.007, 0.008, "#FFFFFF"); ell(ctx, 0.081, hy + 0.005, 0.007, 0.008, "#FFFFFF");
+    if (kid.glasses) {
+      ell(ctx, -0.08, hy, 0.06, 0.055, "rgba(255,255,255,0.3)", "#C43D4B", lw * 1.5); ell(ctx, 0.08, hy, 0.06, 0.055, "rgba(255,255,255,0.3)", "#C43D4B", lw * 1.5);
+      ctx.beginPath(); ctx.moveTo(-0.02, hy); ctx.lineTo(0.02, hy); ctx.moveTo(-0.14, hy); ctx.lineTo(-0.2, hy + 0.01); ctx.moveTo(0.14, hy); ctx.lineTo(0.2, hy + 0.01); ctx.stroke();
+      ctx.strokeStyle = INK;
+    }
     ctx.beginPath(); ctx.arc(0, hy - 0.045, 0.075, Math.PI * 1.1, Math.PI * 1.9); ctx.closePath();
     ctx.fillStyle = "#FFFFFF"; ctx.fill(); ctx.lineWidth = lw; ctx.stroke();
     ctx.restore();
@@ -475,6 +537,8 @@
   // 8. Loop, Toybox init and debug hook
   // =========================================================================
   load();
+  if (!kid) newKid();
+  save();
   resize();          // with the buttons in place, so their strip is measured in Rhythm too
   tricksEl.hidden = state.mode !== "free";
   if (window.ResizeObserver) new ResizeObserver(resize).observe(stageEl);
@@ -526,9 +590,10 @@
 
   if (/[?&]debug\b/.test(location.search)) {
     window.__toybox = {
-      state: () => ({ mode: state.mode, streak: state.streak, over: state.over, bounces: jump.n, h: jump.h, hMax, flips: jump.flips, trick: jump.trick, queue: queue.slice(), y0: Y0, scale: S, air: jump.phase === "air" ? jump.t / airTime(jump.h) : null,
+      state: () => ({ mode: state.mode, streak: state.streak, over: state.over, bounces: jump.n, h: jump.h, hMax, flips: jump.flips, trick: jump.trick, queue: queue.slice(), kid, y0: Y0, scale: S, air: jump.phase === "air" ? jump.t / airTime(jump.h) : null,
         phase: jump.phase, y: feetY(), stored, dueIn: beat.on && !beat.judged ? beat.due - clock : null }),
       next: () => { if (state.mode === "free") help(0.45, X0); else tapBeat(); return window.__toybox.state(); },
+      kid: (k) => { kid = Object.assign({}, kid, k); return kid; },
       mode: (m) => { setMode(m); return window.__toybox.state(); }
     };
   }
